@@ -1,0 +1,253 @@
+# model/routes.toml --- UOC's route table, the single source both sides read.
+#
+# A route maps one kind of C fact, which the ingest stage reads from a C
+# project (the build's compile commands, and clang's AST of every translation
+# unit), to the one kind of Prism record the emitter writes for it, and the
+# facet that record belongs to.
+#
+# Two implementations of this table must agree byte for byte:
+#
+# * the LexLean model `app/src/Routes.lex.tex`, UOC's own Prism application,
+#   whose acceptance vectors (below, `[[vector]]`) `prism-code build` replays
+#   and whose theorems prove the table total and ambiguity refused;
+# * the Python router `src/uoc/routes.py`, whose conformance test
+#   (`tests/test_routes.py`) replays the same vectors.
+#
+# `python -m uoc model` writes the model and its vectors from this file, so
+# the two cannot drift: the test refuses a model that is not that generation
+# byte for byte.
+#
+# Request: one fact's classification tags, one per line, UTF-8, at most
+# `limit` bytes. The limit is derived, not chosen: the length of the request
+# that names every kind below once. Response: lines joined with a line feed,
+# no trailing line feed.
+#
+#   every tag known, all naming one route -> route <id> / fact <tag> /
+#                                            record <prism_record> / facet <facet>
+#   empty request                         -> error empty
+#   more than the limit                   -> error too-large
+#   not UTF-8                             -> error invalid-utf8
+#   a blank line                          -> error blank-fact
+#   a tag no route names                  -> refused unknown-fact / fact <tag>
+#   two known tags naming different routes-> refused ambiguous / fact <a> / fact <b>
+#
+# The first offending line decides a refusal or error. A refusal is never a
+# default: the engine records it as an open claim against the fact's source.
+#
+# `facet` is one of: arch, features, behavior, design, sec, qual, release.
+
+spec = "uoc/routes/1"
+
+[[route]]
+id = "UC-R01"
+c_fact = "build-target"
+prism_record = "Foundation.Arch::Component"
+facet = "arch"
+
+[[route]]
+id = "UC-R02"
+c_fact = "system-include"
+prism_record = "Foundation.Arch::Component"
+facet = "arch"
+
+[[route]]
+id = "UC-R03"
+c_fact = "file-comment"
+prism_record = "Foundation.Arch::Concern"
+facet = "arch"
+
+[[route]]
+id = "UC-R04"
+c_fact = "maintainer"
+prism_record = "Foundation.Arch::Stakeholder"
+facet = "arch"
+
+[[route]]
+id = "UC-R05"
+c_fact = "include-edge"
+prism_record = "Foundation.Arch::Edge"
+facet = "arch"
+
+[[route]]
+id = "UC-R06"
+c_fact = "config-option"
+prism_record = "Foundation.Arch::Feature"
+facet = "features"
+
+[[route]]
+id = "UC-R07"
+c_fact = "extern-function"
+prism_record = "Feature.calls"
+facet = "features"
+
+[[route]]
+id = "UC-R08"
+c_fact = "header-struct"
+prism_record = "Feature.calls"
+facet = "features"
+
+[[route]]
+id = "UC-R09"
+c_fact = "example-program"
+prism_record = "Foundation.Arch::Journey"
+facet = "features"
+
+[[route]]
+id = "UC-R10"
+c_fact = "test-function"
+prism_record = "Feature.acceptance"
+facet = "features"
+
+[[route]]
+id = "UC-R11"
+c_fact = "static-assert"
+prism_record = "Feature.acceptance"
+facet = "features"
+
+[[route]]
+id = "UC-R12"
+c_fact = "enum-def"
+prism_record = "LexLean.inductive"
+facet = "behavior"
+
+[[route]]
+id = "UC-R13"
+c_fact = "struct-def"
+prism_record = "LexLean.structure"
+facet = "behavior"
+
+[[route]]
+id = "UC-R14"
+c_fact = "function-body"
+prism_record = "LexLean.definition"
+facet = "behavior"
+
+[[route]]
+id = "UC-R15"
+c_fact = "inline-asm"
+prism_record = "Foundation.Sec::Threat"
+facet = "sec"
+
+[[route]]
+id = "UC-R16"
+c_fact = "indirect-call"
+prism_record = "Foundation.Sec::Threat"
+facet = "sec"
+
+[[route]]
+id = "UC-R17"
+c_fact = "memory-use"
+prism_record = "Foundation.Sec::Asset"
+facet = "sec"
+
+[[route]]
+id = "UC-R18"
+c_fact = "global-state"
+prism_record = "Foundation.Sec::Asset"
+facet = "sec"
+
+[[route]]
+id = "UC-R19"
+c_fact = "volatile-use"
+prism_record = "Foundation.Sec::Asset"
+facet = "sec"
+
+[[route]]
+id = "UC-R20"
+c_fact = "syscall-use"
+prism_record = "Foundation.Sec::Asset"
+facet = "sec"
+
+[[route]]
+id = "UC-R21"
+c_fact = "compiler-warning"
+prism_record = "Foundation.Sec::ApplicationSecurityControl"
+facet = "sec"
+
+[[route]]
+id = "UC-R22"
+c_fact = "advisory"
+prism_record = "Foundation.Sec::Risk"
+facet = "sec"
+
+[[route]]
+id = "UC-R23"
+c_fact = "spdx-identifier"
+prism_record = "System.SpdxPackage"
+facet = "release"
+
+[[route]]
+id = "UC-R24"
+c_fact = "compiler-flag"
+prism_record = "Foundation.Qual::QualityRequirement"
+facet = "qual"
+
+[[route]]
+id = "UC-R25"
+c_fact = "language-standard"
+prism_record = "Foundation.Qual::QualityRequirement"
+facet = "qual"
+
+[[route]]
+id = "UC-R26"
+c_fact = "bench-function"
+prism_record = "Foundation.Qual::QualityMeasure"
+facet = "qual"
+
+[[route]]
+id = "UC-R27"
+c_fact = "state-enum"
+prism_record = "Foundation.Arch::UmlState"
+facet = "design"
+
+[[route]]
+id = "UC-R28"
+c_fact = "call-edge"
+prism_record = "Foundation.Arch::UmlMessage"
+facet = "design"
+
+[[route]]
+id = "UC-R29"
+c_fact = "translation-unit"
+prism_record = "Foundation.Arch::OpmThing"
+facet = "design"
+
+[[route]]
+id = "UC-R30"
+c_fact = "static-library"
+prism_record = "Foundation.Library.V1.Model::NativeLibrary"
+facet = "release"
+
+# Every route's own fact is replayed by the application; these are the vectors
+# the register names, then every refusal and error, in this order.
+# `request_hex` is given where the request is not printable text.
+
+[[vector]]
+request = "function-body"
+
+[[vector]]
+request = "memory-use"
+
+[[vector]]
+request = "translation-unit\ntranslation-unit"
+
+[[vector]]
+request = ""
+
+[[vector]]
+request = "function-body\n"
+
+[[vector]]
+request = "goroutine"
+
+[[vector]]
+request = "translation-unit\ngoroutine"
+
+[[vector]]
+request = "memory-use\nglobal-state"
+
+[[vector]]
+request_hex = "ff"
+
+[[vector]]
+request_repeat = ["extern-function\n", 40]

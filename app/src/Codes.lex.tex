@@ -1,0 +1,32 @@
+\begin{lexlean}{Codes}
+\useglossary{lexlean.std.bool@1.2.0}
+\useglossary{lexlean.std.nat@1.2.0}
+\useglossary{prism.arch@1.0.0}
+\title{Text application model}
+\begin{semanticmodule}
+definition{
+  name: eq,
+  parameters: [a : (List Nat), b : (List Nat)],
+  result: Bool,
+  body: (match a
+    | List.nil => (match b | List.nil => true | List.cons y ys => false)
+    | List.cons x xs => (match b | List.nil => false | List.cons y ys => ((x =? y) && (eq xs ys)))),
+  recursive_argument: a
+}
+
+definition{
+  name: revOnto,
+  parameters: [s : (List Nat), acc : (List Nat)],
+  result: (List Nat),
+  body: (match s | List.nil => acc | List.cons x xs => (revOnto xs (cons x acc))),
+  recursive_argument: s
+}
+
+definition{
+  name: rev,
+  parameters: [s : (List Nat)],
+  result: (List Nat),
+  body: (revOnto s (nil Nat))
+}
+\end{semanticmodule}
+\end{lexlean}

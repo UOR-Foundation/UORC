@@ -1,0 +1,185 @@
+\begin{lexlean}{CInt}
+\useglossary{lexlean.std.bool@1.2.0}
+\useglossary{lexlean.std.nat@1.2.0}
+\useglossary{prism.arch@1.0.0}
+\title{Text application model}
+\begin{semanticmodule}
+definition{
+  name: wrap,
+  parameters: [m : Nat, a : Nat],
+  result: Nat,
+  body: (prim remainder a m 0 : Nat)
+}
+
+definition{
+  name: add,
+  parameters: [m : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (wrap m (a + b))
+}
+
+definition{
+  name: neg,
+  parameters: [m : Nat, a : Nat],
+  result: Nat,
+  body: (wrap m (prim subtract m a : Nat))
+}
+
+definition{
+  name: sub,
+  parameters: [m : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (wrap m (a + (prim subtract m b : Nat)))
+}
+
+definition{
+  name: mul,
+  parameters: [m : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (wrap m (prim multiply a b : Nat))
+}
+
+definition{
+  name: bnot,
+  parameters: [m : Nat, a : Nat],
+  result: Nat,
+  body: (prim subtract (prim subtract m 1 : Nat) a : Nat)
+}
+
+definition{
+  name: sext,
+  parameters: [h : Nat, d : Nat, a : Nat],
+  result: Nat,
+  body: (if (h <=? a) then (a + d) else a)
+}
+
+definition{
+  name: slt,
+  parameters: [h : Nat, m : Nat, a : Nat, b : Nat],
+  result: Bool,
+  body: ((wrap m (a + h)) <? (wrap m (b + h)))
+}
+
+definition{
+  name: mag,
+  parameters: [h : Nat, m : Nat, a : Nat],
+  result: Nat,
+  body: (if (h <=? a) then (prim subtract m a : Nat) else a)
+}
+
+definition{
+  name: sdiv,
+  parameters: [h : Nat, m : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (if (((h <=? a) && (h <=? b)) || ((not (h <=? a)) && (not (h <=? b)))) then (prim quotient (mag h m a) (mag h m b) 0 : Nat) else (neg m (prim quotient (mag h m a) (mag h m b) 0 : Nat)))
+}
+
+definition{
+  name: srem,
+  parameters: [h : Nat, m : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (if (h <=? a) then (neg m (prim remainder (mag h m a) (mag h m b) 0 : Nat)) else (prim remainder (mag h m a) (mag h m b) 0 : Nat))
+}
+
+definition{
+  name: sar,
+  parameters: [h : Nat, m : Nat, k : Nat, a : Nat],
+  result: Nat,
+  body: (if (h <=? a) then ((prim quotient a k 0 : Nat) + (prim subtract m (prim quotient m k 0 : Nat) : Nat)) else (prim quotient a k 0 : Nat))
+}
+
+definition{
+  name: band,
+  parameters: [bits : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (match bits
+    | Nat.zero => 0
+    | Nat.succ rest => ((prim multiply (prim remainder a 2 0 : Nat) (prim remainder b 2 0 : Nat) : Nat) + (prim multiply 2 (band rest (prim quotient a 2 0 : Nat) (prim quotient b 2 0 : Nat)) : Nat))),
+  recursive_argument: bits
+}
+
+definition{
+  name: bor,
+  parameters: [bits : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (match bits
+    | Nat.zero => 0
+    | Nat.succ rest => ((if (((prim remainder a 2 0 : Nat) + (prim remainder b 2 0 : Nat)) =? 0) then 0 else 1) + (prim multiply 2 (bor rest (prim quotient a 2 0 : Nat) (prim quotient b 2 0 : Nat)) : Nat))),
+  recursive_argument: bits
+}
+
+definition{
+  name: bxor,
+  parameters: [bits : Nat, a : Nat, b : Nat],
+  result: Nat,
+  body: (match bits
+    | Nat.zero => 0
+    | Nat.succ rest => ((prim remainder ((prim remainder a 2 0 : Nat) + (prim remainder b 2 0 : Nat)) 2 0 : Nat) + (prim multiply 2 (bxor rest (prim quotient a 2 0 : Nat) (prim quotient b 2 0 : Nat)) : Nat))),
+  recursive_argument: bits
+}
+
+theorem{
+  name: unsigned_add_wraps_at_the_width,
+  parameters: [],
+  statement: (((add 4294967296 4294967295 1) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: signed_add_wraps_under_fwrapv,
+  parameters: [],
+  statement: (((add 4294967296 2147483647 1) =? 2147483648) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: minus_one_is_below_zero_signed_and_above_unsigned,
+  parameters: [],
+  statement: (((slt 2147483648 4294967296 4294967295 0) && (0 <? 4294967295)) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: signed_division_truncates_toward_zero,
+  parameters: [],
+  statement: (((sdiv 2147483648 4294967296 4294967289 2) =? 4294967293) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: signed_remainder_takes_the_sign_of_the_dividend,
+  parameters: [],
+  statement: (((srem 2147483648 4294967296 4294967289 2) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: signed_right_shift_keeps_the_sign,
+  parameters: [],
+  statement: (((sar 2147483648 4294967296 16 4294967280) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: sign_extension_keeps_the_value,
+  parameters: [],
+  statement: (((sext 128 4294967040 255) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: bitwise_operators_answer_bit_by_bit,
+  parameters: [],
+  statement: (((((band 32 4042322160 4278255360) =? 4026593280) && ((bor 32 4042322160 4278255360) =? 4293984240)) && ((bxor 32 4042322160 4278255360) =? 267390960)) = true),
+  proof: decide{},
+  axioms: []
+}
+\end{semanticmodule}
+\end{lexlean}

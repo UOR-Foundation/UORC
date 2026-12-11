@@ -1,0 +1,121 @@
+# model/ids.toml --- the conformance ID register.
+#
+# Every ID this repository claims, in one place, so that nothing is referenced
+# without being defined. `CONFORMANCE.md` is generated from this file, and
+# `prism-code build` writes it; `prism-code check` refuses one that is not that
+# generation byte for byte (R1).
+#
+# `level` is the honesty level (R2):
+#   some-true  a fact reproduced from an authority; not established here
+#   build      constructed here and proved by Lean's kernel
+#   open       measured and reported, never asserted
+#
+# Every row has a scenario in `features/suites/`, tagged with its ID and level
+# (R3). A `build` row names its evidence in `theorems`: each a theorem of the
+# model in `app/src/`, written `Module.name`. `prism-code check` refuses the row
+# unless every theorem it names is stated by the model and proved by Lean's
+# kernel, within its declared axioms, in that same check. There is no "pending"
+# state: a capability that is not built does not get a row.
+#
+# A row that specifies a public failure declares it (R5):
+#
+#   failure   the exact response the application gives when it refuses, as text
+#   negative  the ID of the `build` row whose theorems prove the refusal's
+#             condition; this row's own ID when the row is that claim
+#
+# Its scenario is also tagged `@rejects`, and `prism-code build` refuses the row
+# unless it replays at least one acceptance vector whose response is exactly the
+# `failure` text.
+#
+# A capability starts with a row here, then its scenario, then the theorem and
+# the acceptance vectors that are its evidence, in the order `AGENTS.md` sets out.
+
+spec = "template/2"
+
+# The UC rows are UOC's own Prism model in app/: the route table of
+# model/routes.toml, every refusal it answers, the CInt model of C's integers,
+# and the lift of the C under fixtures/. `python -m uoc model` writes the model
+# from model/routes.toml and fixtures/, and writes the theorems of UC-09 below,
+# which grow with the lift; every other line of this file is authored.
+
+[[id]]
+id = "UC-01"
+level = "build"
+suite = "routes"
+statement = "UOC's application answers every C fact kind of model/routes.toml with its route, its Prism record and its facet"
+theorems = ["App.answers_with_the_route_table", "Routes.answers_vector_1", "Routes.answers_vector_2", "Routes.answers_vector_3"]
+
+[[id]]
+id = "UC-02"
+level = "build"
+suite = "routes"
+statement = "The route table is total and unambiguous: every fact kind routes to its own row, every row's index is its position, and any two kinds naming different routes are refused as ambiguous, over the whole table"
+theorems = ["Routes.every_fact_routes_home", "Routes.route_indexes_are_positions", "Routes.every_pair_of_routes_is_refused_as_ambiguous"]
+
+[[id]]
+id = "UC-03"
+level = "build"
+suite = "routes"
+statement = "An empty request is refused"
+theorems = ["Routes.answers_vector_4"]
+failure = "error empty"
+negative = "UC-03"
+
+[[id]]
+id = "UC-04"
+level = "build"
+suite = "routes"
+statement = "A request with a blank line is refused"
+theorems = ["Routes.answers_vector_5"]
+failure = "error blank-fact"
+negative = "UC-04"
+
+[[id]]
+id = "UC-05"
+level = "build"
+suite = "routes"
+statement = "A tag no route names is refused and echoed, wherever it stands in the request"
+theorems = ["Routes.answers_vector_6", "Routes.answers_vector_7"]
+failure = "refused unknown-fact\nfact goroutine"
+negative = "UC-05"
+
+[[id]]
+id = "UC-06"
+level = "build"
+suite = "routes"
+statement = "Two known tags naming different routes are refused as ambiguous, naming both"
+theorems = ["Routes.answers_vector_8", "Routes.every_pair_of_routes_is_refused_as_ambiguous"]
+failure = "refused ambiguous\nfact memory-use\nfact global-state"
+negative = "UC-06"
+
+[[id]]
+id = "UC-07"
+level = "build"
+suite = "routes"
+statement = "A request that is not well-formed UTF-8 is refused"
+theorems = ["Routes.answers_vector_9"]
+failure = "error invalid-utf8"
+negative = "UC-07"
+
+[[id]]
+id = "UC-08"
+level = "build"
+suite = "routes"
+statement = "A request longer than the request naming every fact kind once is refused"
+theorems = ["Routes.answers_vector_10"]
+failure = "error too-large"
+negative = "UC-08"
+
+[[id]]
+id = "UC-10"
+level = "build"
+suite = "runtime"
+statement = "CInt, the model of C's integers as patterns below two to the width, answers as the declared dialect does on wrapping at the width, signed against unsigned order, division truncating toward zero, the sign of a remainder, a signed right shift, sign extension and the bitwise operators"
+theorems = ["CInt.unsigned_add_wraps_at_the_width", "CInt.signed_add_wraps_under_fwrapv", "CInt.minus_one_is_below_zero_signed_and_above_unsigned", "CInt.signed_division_truncates_toward_zero", "CInt.signed_remainder_takes_the_sign_of_the_dividend", "CInt.signed_right_shift_keeps_the_sign", "CInt.sign_extension_keeps_the_value", "CInt.bitwise_operators_answer_bit_by_bit"]
+
+[[id]]
+id = "UC-09"
+level = "build"
+suite = "lift"
+statement = "Every function of the C under fixtures/ that the lift admits is a LexLean definition over the CInt model that answers, on every sampled input, what the original compiled by clang answered"
+theorems = ["Lifted.v_c_arith_c_abs_diff_1", "Lifted.v_c_arith_c_abs_diff_2", "Lifted.v_c_arith_c_abs_diff_3", "Lifted.v_c_arith_c_abs_diff_4", "Lifted.v_c_arith_c_abs_diff_5", "Lifted.v_c_arith_c_abs_diff_6", "Lifted.v_c_arith_c_abs_diff_7", "Lifted.v_c_arith_c_abs_diff_8", "Lifted.v_c_arith_c_abs_diff_9", "Lifted.v_c_arith_c_abs_diff_10", "Lifted.v_c_arith_c_abs_diff_11", "Lifted.v_c_arith_c_abs_diff_12", "Lifted.v_c_arith_c_add_1", "Lifted.v_c_arith_c_add_2", "Lifted.v_c_arith_c_add_3", "Lifted.v_c_arith_c_add_4", "Lifted.v_c_arith_c_add_5", "Lifted.v_c_arith_c_add_6", "Lifted.v_c_arith_c_add_7", "Lifted.v_c_arith_c_add_8", "Lifted.v_c_arith_c_add_9", "Lifted.v_c_arith_c_add_10", "Lifted.v_c_arith_c_add_11", "Lifted.v_c_arith_c_add_12", "Lifted.v_c_arith_c_clamp_1", "Lifted.v_c_arith_c_clamp_2", "Lifted.v_c_arith_c_clamp_3", "Lifted.v_c_arith_c_clamp_4", "Lifted.v_c_arith_c_clamp_5", "Lifted.v_c_arith_c_clamp_6", "Lifted.v_c_arith_c_clamp_7", "Lifted.v_c_arith_c_clamp_8", "Lifted.v_c_arith_c_clamp_9", "Lifted.v_c_arith_c_clamp_10", "Lifted.v_c_arith_c_clamp_11", "Lifted.v_c_arith_c_clamp_12", "Lifted.v_c_arith_c_fnv_step_1", "Lifted.v_c_arith_c_fnv_step_2", "Lifted.v_c_arith_c_fnv_step_3", "Lifted.v_c_arith_c_fnv_step_4", "Lifted.v_c_arith_c_fnv_step_5", "Lifted.v_c_arith_c_fnv_step_6", "Lifted.v_c_arith_c_fnv_step_7", "Lifted.v_c_arith_c_fnv_step_8", "Lifted.v_c_arith_c_fnv_step_9", "Lifted.v_c_arith_c_fnv_step_10", "Lifted.v_c_arith_c_fnv_step_11", "Lifted.v_c_arith_c_fnv_step_12", "Lifted.v_c_arith_c_halve_1", "Lifted.v_c_arith_c_halve_2", "Lifted.v_c_arith_c_halve_3", "Lifted.v_c_arith_c_halve_4", "Lifted.v_c_arith_c_halve_5", "Lifted.v_c_arith_c_halve_6", "Lifted.v_c_arith_c_halve_7", "Lifted.v_c_arith_c_halve_8", "Lifted.v_c_arith_c_halve_9", "Lifted.v_c_arith_c_halve_10", "Lifted.v_c_arith_c_halve_11", "Lifted.v_c_arith_c_halve_12", "Lifted.v_c_arith_c_in_range_1", "Lifted.v_c_arith_c_in_range_2", "Lifted.v_c_arith_c_in_range_3", "Lifted.v_c_arith_c_in_range_4", "Lifted.v_c_arith_c_in_range_5", "Lifted.v_c_arith_c_in_range_6", "Lifted.v_c_arith_c_in_range_7", "Lifted.v_c_arith_c_in_range_8", "Lifted.v_c_arith_c_in_range_9", "Lifted.v_c_arith_c_in_range_10", "Lifted.v_c_arith_c_in_range_11", "Lifted.v_c_arith_c_in_range_12", "Lifted.v_c_arith_c_is_power_of_two_1", "Lifted.v_c_arith_c_is_power_of_two_2", "Lifted.v_c_arith_c_is_power_of_two_3", "Lifted.v_c_arith_c_is_power_of_two_4", "Lifted.v_c_arith_c_is_power_of_two_5", "Lifted.v_c_arith_c_is_power_of_two_6", "Lifted.v_c_arith_c_is_power_of_two_7", "Lifted.v_c_arith_c_is_power_of_two_8", "Lifted.v_c_arith_c_is_power_of_two_9", "Lifted.v_c_arith_c_is_power_of_two_10", "Lifted.v_c_arith_c_is_power_of_two_11", "Lifted.v_c_arith_c_is_power_of_two_12", "Lifted.v_c_arith_c_less_mixed_1", "Lifted.v_c_arith_c_less_mixed_2", "Lifted.v_c_arith_c_less_mixed_3", "Lifted.v_c_arith_c_less_mixed_4", "Lifted.v_c_arith_c_less_mixed_5", "Lifted.v_c_arith_c_less_mixed_6", "Lifted.v_c_arith_c_less_mixed_7", "Lifted.v_c_arith_c_less_mixed_8", "Lifted.v_c_arith_c_less_mixed_9", "Lifted.v_c_arith_c_less_mixed_10", "Lifted.v_c_arith_c_less_mixed_11", "Lifted.v_c_arith_c_less_mixed_12", "Lifted.v_c_arith_c_low_byte_1", "Lifted.v_c_arith_c_low_byte_2", "Lifted.v_c_arith_c_low_byte_3", "Lifted.v_c_arith_c_low_byte_4", "Lifted.v_c_arith_c_low_byte_5", "Lifted.v_c_arith_c_low_byte_6", "Lifted.v_c_arith_c_low_byte_7", "Lifted.v_c_arith_c_low_byte_8", "Lifted.v_c_arith_c_low_byte_9", "Lifted.v_c_arith_c_low_byte_10", "Lifted.v_c_arith_c_low_byte_11", "Lifted.v_c_arith_c_low_byte_12", "Lifted.v_c_arith_c_max2_1", "Lifted.v_c_arith_c_max2_2", "Lifted.v_c_arith_c_max2_3", "Lifted.v_c_arith_c_max2_4", "Lifted.v_c_arith_c_max2_5", "Lifted.v_c_arith_c_max2_6", "Lifted.v_c_arith_c_max2_7", "Lifted.v_c_arith_c_max2_8", "Lifted.v_c_arith_c_max2_9", "Lifted.v_c_arith_c_max2_10", "Lifted.v_c_arith_c_max2_11", "Lifted.v_c_arith_c_max2_12", "Lifted.v_c_arith_c_max3_1", "Lifted.v_c_arith_c_max3_2", "Lifted.v_c_arith_c_max3_3", "Lifted.v_c_arith_c_max3_4", "Lifted.v_c_arith_c_max3_5", "Lifted.v_c_arith_c_max3_6", "Lifted.v_c_arith_c_max3_7", "Lifted.v_c_arith_c_max3_8", "Lifted.v_c_arith_c_max3_9", "Lifted.v_c_arith_c_max3_10", "Lifted.v_c_arith_c_max3_11", "Lifted.v_c_arith_c_max3_12", "Lifted.v_c_arith_c_negate_1", "Lifted.v_c_arith_c_negate_2", "Lifted.v_c_arith_c_negate_3", "Lifted.v_c_arith_c_negate_4", "Lifted.v_c_arith_c_negate_5", "Lifted.v_c_arith_c_negate_6", "Lifted.v_c_arith_c_negate_7", "Lifted.v_c_arith_c_negate_8", "Lifted.v_c_arith_c_negate_9", "Lifted.v_c_arith_c_negate_10", "Lifted.v_c_arith_c_negate_11", "Lifted.v_c_arith_c_negate_12", "Lifted.v_c_arith_c_rotl8_1", "Lifted.v_c_arith_c_rotl8_2", "Lifted.v_c_arith_c_rotl8_3", "Lifted.v_c_arith_c_rotl8_4", "Lifted.v_c_arith_c_rotl8_5", "Lifted.v_c_arith_c_rotl8_6", "Lifted.v_c_arith_c_rotl8_7", "Lifted.v_c_arith_c_rotl8_8", "Lifted.v_c_arith_c_rotl8_9", "Lifted.v_c_arith_c_rotl8_10", "Lifted.v_c_arith_c_rotl8_11", "Lifted.v_c_arith_c_rotl8_12", "Lifted.v_c_arith_c_scale_1", "Lifted.v_c_arith_c_scale_2", "Lifted.v_c_arith_c_scale_3", "Lifted.v_c_arith_c_scale_4", "Lifted.v_c_arith_c_scale_5", "Lifted.v_c_arith_c_scale_6", "Lifted.v_c_arith_c_scale_7", "Lifted.v_c_arith_c_scale_8", "Lifted.v_c_arith_c_scale_9", "Lifted.v_c_arith_c_scale_10", "Lifted.v_c_arith_c_scale_11", "Lifted.v_c_arith_c_scale_12", "Lifted.v_c_arith_c_sign_1", "Lifted.v_c_arith_c_sign_2", "Lifted.v_c_arith_c_sign_3", "Lifted.v_c_arith_c_sign_4", "Lifted.v_c_arith_c_sign_5", "Lifted.v_c_arith_c_sign_6", "Lifted.v_c_arith_c_sign_7", "Lifted.v_c_arith_c_sign_8", "Lifted.v_c_arith_c_sign_9", "Lifted.v_c_arith_c_sign_10", "Lifted.v_c_arith_c_sign_11", "Lifted.v_c_arith_c_sign_12", "Lifted.v_c_arith_c_signed_split_1", "Lifted.v_c_arith_c_signed_split_2", "Lifted.v_c_arith_c_signed_split_3", "Lifted.v_c_arith_c_signed_split_4", "Lifted.v_c_arith_c_signed_split_5", "Lifted.v_c_arith_c_signed_split_6", "Lifted.v_c_arith_c_signed_split_7", "Lifted.v_c_arith_c_signed_split_8", "Lifted.v_c_arith_c_signed_split_9", "Lifted.v_c_arith_c_signed_split_10", "Lifted.v_c_arith_c_signed_split_11", "Lifted.v_c_arith_c_signed_split_12", "Lifted.v_c_arith_c_split7_1", "Lifted.v_c_arith_c_split7_2", "Lifted.v_c_arith_c_split7_3", "Lifted.v_c_arith_c_split7_4", "Lifted.v_c_arith_c_split7_5", "Lifted.v_c_arith_c_split7_6", "Lifted.v_c_arith_c_split7_7", "Lifted.v_c_arith_c_split7_8", "Lifted.v_c_arith_c_split7_9", "Lifted.v_c_arith_c_split7_10", "Lifted.v_c_arith_c_split7_11", "Lifted.v_c_arith_c_split7_12"]

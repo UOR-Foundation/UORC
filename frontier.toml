@@ -1,0 +1,280 @@
+# The lift register, written by uoc from fixtures: every function by the
+# kappa of its question (file, name and its clang AST). A lifted
+# kappa is a claim Lean's kernel checked against the compiled original's answers; a later
+# run that decides it unlifted is a regression. [lift] counts the functions
+# by table, and each [[construct]] row is what stops the functions it counts,
+# the one that stops the most first: the work queue.
+
+# Honesty report: 17 of 27 functions are lifted; 7
+# are residue, 1 foreign and 2 effect rows.
+# Residue by cause:
+#   call: 1
+#   float: 1
+#   form: 4
+#   type: 1
+
+spec = "uoc/register/1"
+
+[original]
+target = "x86_64-linux-gnu"
+dialect = "-std=gnu11 -fwrapv -fno-strict-aliasing"
+
+[lift]
+functions = 27
+lifted = 17
+residue = 7
+foreign = 1
+effect = 2
+
+[[construct]]
+construct = "Memory effect: a pointer parameter"
+cause = "Memory effect"
+functions = 1
+
+[[construct]]
+construct = "State effect: a global variable"
+cause = "State effect"
+functions = 1
+
+[[construct]]
+construct = "call outside the lift: a callee was refused"
+cause = "call"
+functions = 1
+
+[[construct]]
+construct = "float outside the lift: double"
+cause = "float"
+functions = 1
+
+[[construct]]
+construct = "calls emit, a function with no C body in this translation unit"
+cause = "foreign"
+functions = 1
+
+[[construct]]
+construct = "form outside the lift: / by a value that may be zero, which is undefined"
+cause = "form"
+functions = 1
+
+[[construct]]
+construct = "form outside the lift: << by a count that may reach the width, which is undefined"
+cause = "form"
+functions = 1
+
+[[construct]]
+construct = "form outside the lift: for loop"
+cause = "form"
+functions = 1
+
+[[construct]]
+construct = "form outside the lift: switch"
+cause = "form"
+functions = 1
+
+[[construct]]
+construct = "type outside the lift: a struct as a value"
+cause = "type"
+functions = 1
+
+[[residue]]
+kappa = "f4a19cef4f6f111a6c75a98bcfe9580a752df07161b523a758133fccb51b1026"
+function = "refused.c::divide"
+source = "refused.c:34"
+reason = "form"
+detail = "form outside the lift: / by a value that may be zero, which is undefined"
+
+[[residue]]
+kappa = "e8e8cb1fcdf1e32cc9e5204c1fb43b22b41f20faea22e6b9151439401b3bc1bb"
+function = "refused.c::half"
+source = "refused.c:44"
+reason = "float"
+detail = "float outside the lift: double"
+
+[[residue]]
+kappa = "e17339f20fe0dc2e2285e52268d287faf07fd1c0c966534c2be7c0db86f1d4b9"
+function = "refused.c::pair_sum"
+source = "refused.c:54"
+reason = "type"
+detail = "type outside the lift: a struct as a value"
+
+[[residue]]
+kappa = "5667050ded5f11f02517d30f6d56adf95538197c03d548896456ecfce4482660"
+function = "refused.c::pick"
+source = "refused.c:59"
+reason = "form"
+detail = "form outside the lift: switch"
+
+[[residue]]
+kappa = "c5c7f1b7f448e6b172fbd0518fd9a73c947e0ab4bd8a38e7335e4206b29c5e2b"
+function = "refused.c::shift_by"
+source = "refused.c:39"
+reason = "form"
+detail = "form outside the lift: << by a count that may reach the width, which is undefined"
+
+[[residue]]
+kappa = "fa23e4d00ad31480bc59d536cccc936bc408ea4eca07f765bd73af119fe10e9a"
+function = "refused.c::sum_to"
+source = "refused.c:8"
+reason = "form"
+detail = "form outside the lift: for loop"
+
+[[residue]]
+kappa = "8705984e04ac9b702e728efc7f64751c16b2333e5f8c3f33ea754b2bda8bfd2d"
+function = "refused.c::twice_sum"
+source = "refused.c:69"
+reason = "call"
+detail = "call outside the lift: a callee was refused"
+
+[[foreign]]
+kappa = "3c4b681dee92d2285d414a3528db747a2db740527282467777fe170385de455f"
+function = "refused.c::report"
+source = "refused.c:29"
+detail = "calls emit, a function with no C body in this translation unit"
+
+[[effect]]
+kappa = "4ac931de0c9e5cb78bd50b60d000b53033656a0414e3de77b61582776ec0ccd7"
+function = "refused.c::count_call"
+source = "refused.c:23"
+effect = "State effect: a global variable"
+
+[[effect]]
+kappa = "c760000eec6ad691b7902cfd50e1f1a809a798ce33bdd43bb57e4db1618409db"
+function = "refused.c::load"
+source = "refused.c:18"
+effect = "Memory effect: a pointer parameter"
+
+[[lifted]]
+kappa = "06c3a90758c0338bf6ba4d59ef691447315ec7a52a6e6c152e5ed9eeb3857489"
+function = "arith.c::abs_diff"
+source = "arith.c:31"
+definition = "Lifted::c_arith_c_abs_diff"
+signature = "unsigned int (int, int)"
+vectors = 12
+
+[[lifted]]
+kappa = "35084cfb9d4b746ca80ba1082d62157960893b5f1b6452e7c0c1535e51b76a02"
+function = "arith.c::add"
+source = "arith.c:7"
+definition = "Lifted::c_arith_c_add"
+signature = "int (int, int)"
+vectors = 12
+
+[[lifted]]
+kappa = "177648d63a63043147ea159424824465aec4804a90e806d65a9063abc9bb2d1e"
+function = "arith.c::clamp"
+source = "arith.c:22"
+definition = "Lifted::c_arith_c_clamp"
+signature = "int (int, int, int)"
+vectors = 12
+
+[[lifted]]
+kappa = "a496db1a38a5ac63392044f6a4e0c4bf80c2a32733bd25321720f8c9427ac99d"
+function = "arith.c::fnv_step"
+source = "arith.c:70"
+definition = "Lifted::c_arith_c_fnv_step"
+signature = "u32 (u32, u8)"
+vectors = 12
+
+[[lifted]]
+kappa = "a3f5cb11e32783c9dabd10a02d40473547e6662ead924511b23126e1e6a0b140"
+function = "arith.c::halve"
+source = "arith.c:87"
+definition = "Lifted::c_arith_c_halve"
+signature = "int (int)"
+vectors = 12
+
+[[lifted]]
+kappa = "3b313df5872185ba35425edfc9719ac6542a0b9e20b35e66dddf0082693ca621"
+function = "arith.c::in_range"
+source = "arith.c:92"
+definition = "Lifted::c_arith_c_in_range"
+signature = "_Bool (unsigned long, unsigned long, unsigned long)"
+vectors = 12
+
+[[lifted]]
+kappa = "3249083573ead83a804d2355a0548319565bc49b7e03350bd59fd073e2553af0"
+function = "arith.c::is_power_of_two"
+source = "arith.c:60"
+definition = "Lifted::c_arith_c_is_power_of_two"
+signature = "int (u32)"
+vectors = 12
+
+[[lifted]]
+kappa = "36c04890aa87618cc9d155ec001e9e1fea5046ac7219510a4878b46a96d2681d"
+function = "arith.c::less_mixed"
+source = "arith.c:97"
+definition = "Lifted::c_arith_c_less_mixed"
+signature = "int (int, unsigned int)"
+vectors = 12
+
+[[lifted]]
+kappa = "25301bb2805fdd35d1a2c45ce0517b1c81f6704d43e9673cd708a87ef094402a"
+function = "arith.c::low_byte"
+source = "arith.c:55"
+definition = "Lifted::c_arith_c_low_byte"
+signature = "u8 (u32)"
+vectors = 12
+
+[[lifted]]
+kappa = "837eef520a6273c243b6ada0d8ed1e68036266b33951850589e34e156776d5af"
+function = "arith.c::max2"
+source = "arith.c:12"
+definition = "Lifted::c_arith_c_max2"
+signature = "int (int, int)"
+vectors = 12
+
+[[lifted]]
+kappa = "78943543065f421e53cc0d7383e0e73f2db0d05bd21493a197f381a4f398085c"
+function = "arith.c::max3"
+source = "arith.c:17"
+definition = "Lifted::c_arith_c_max3"
+signature = "int (int, int, int)"
+vectors = 12
+
+[[lifted]]
+kappa = "527991cc3546ca5fe1b9580d4c36068d66a480d78ce6b79726e3c92e95a2d42f"
+function = "arith.c::negate"
+source = "arith.c:102"
+definition = "Lifted::c_arith_c_negate"
+signature = "long long (long long)"
+vectors = 12
+
+[[lifted]]
+kappa = "987c00ddc4e96b4826b74e57a06c320588da4c321d6703317f60fef208c5fbe2"
+function = "arith.c::rotl8"
+source = "arith.c:65"
+definition = "Lifted::c_arith_c_rotl8"
+signature = "u32 (u32)"
+vectors = 12
+
+[[lifted]]
+kappa = "262634068d648ec524204a53f4f683d740483b64b96865f8ecf2fe3f3edfda22"
+function = "arith.c::scale"
+source = "arith.c:47"
+definition = "Lifted::c_arith_c_scale"
+signature = "long (int, short)"
+vectors = 12
+
+[[lifted]]
+kappa = "ceaada4440f11237877de2c9e3d99176ef4431ff23e8b85abfb8cf37657ecae2"
+function = "arith.c::sign"
+source = "arith.c:42"
+definition = "Lifted::c_arith_c_sign"
+signature = "int (int)"
+vectors = 12
+
+[[lifted]]
+kappa = "699d668be4cf1c87acc1ff4bb3ed0246d2bded4a7ef4b89dda56fa559447b3b1"
+function = "arith.c::signed_split"
+source = "arith.c:82"
+definition = "Lifted::c_arith_c_signed_split"
+signature = "int (int)"
+vectors = 12
+
+[[lifted]]
+kappa = "3ac57cb70a4aed4e3fa779258fda8eee51aeadbabdc6617f13b02ef2116c7d2c"
+function = "arith.c::split7"
+source = "arith.c:77"
+definition = "Lifted::c_arith_c_split7"
+signature = "u32 (u32)"
+vectors = 12

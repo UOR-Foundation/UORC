@@ -1,0 +1,1760 @@
+\begin{lexlean}{Lifted}
+\useglossary{lexlean.std.bool@1.2.0}
+\useglossary{lexlean.std.nat@1.2.0}
+\useglossary{prism.arch@1.0.0}
+\importmodule{CInt}
+\title{Text application model}
+\begin{semanticmodule}
+definition{
+  name: c_arith_c_abs_diff,
+  parameters: [a_a : Nat, a_b : Nat],
+  result: Nat,
+  body: (if (CInt::slt 2147483648 4294967296 a_a a_b) then (CInt::sub 4294967296 a_b a_a) else (CInt::sub 4294967296 a_a a_b))
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_1,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 3 3) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_2,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 5 7) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_3,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 7 5) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_4,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 0 2147483648) =? 2147483648) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_5,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 4294967295 2147483647) =? 2147483648) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_6,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 1 2) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_7,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 2147483648 4294967294) =? 2147483646) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_8,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 2147483647 2147483649) =? 4294967294) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_9,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 2 0) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_10,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 4294967294 4294967295) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_11,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 2147483649 1) =? 2147483648) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_abs_diff_12,
+  parameters: [],
+  statement: (((c_arith_c_abs_diff 100 65536) =? 65436) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_add,
+  parameters: [a_a : Nat, a_b : Nat],
+  result: Nat,
+  body: (CInt::add 4294967296 a_a a_b)
+}
+
+theorem{
+  name: v_c_arith_c_add_1,
+  parameters: [],
+  statement: (((c_arith_c_add 3 3) =? 6) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_2,
+  parameters: [],
+  statement: (((c_arith_c_add 5 7) =? 12) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_3,
+  parameters: [],
+  statement: (((c_arith_c_add 7 5) =? 12) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_4,
+  parameters: [],
+  statement: (((c_arith_c_add 0 2147483648) =? 2147483648) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_5,
+  parameters: [],
+  statement: (((c_arith_c_add 4294967295 2147483647) =? 2147483646) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_6,
+  parameters: [],
+  statement: (((c_arith_c_add 1 2) =? 3) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_7,
+  parameters: [],
+  statement: (((c_arith_c_add 2147483648 4294967294) =? 2147483646) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_8,
+  parameters: [],
+  statement: (((c_arith_c_add 2147483647 2147483649) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_9,
+  parameters: [],
+  statement: (((c_arith_c_add 2 0) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_10,
+  parameters: [],
+  statement: (((c_arith_c_add 4294967294 4294967295) =? 4294967293) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_11,
+  parameters: [],
+  statement: (((c_arith_c_add 2147483649 1) =? 2147483650) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_add_12,
+  parameters: [],
+  statement: (((c_arith_c_add 100 100) =? 200) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_clamp,
+  parameters: [a_v : Nat, a_lo : Nat, a_hi : Nat],
+  result: Nat,
+  body: (if (CInt::slt 2147483648 4294967296 a_v a_lo) then a_lo else (if (CInt::slt 2147483648 4294967296 a_hi a_v) then a_hi else a_v))
+}
+
+theorem{
+  name: v_c_arith_c_clamp_1,
+  parameters: [],
+  statement: (((c_arith_c_clamp 3 3 3) =? 3) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_2,
+  parameters: [],
+  statement: (((c_arith_c_clamp 5 7 9) =? 7) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_3,
+  parameters: [],
+  statement: (((c_arith_c_clamp 5 9 7) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_4,
+  parameters: [],
+  statement: (((c_arith_c_clamp 7 5 9) =? 7) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_5,
+  parameters: [],
+  statement: (((c_arith_c_clamp 7 9 5) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_6,
+  parameters: [],
+  statement: (((c_arith_c_clamp 9 5 7) =? 7) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_7,
+  parameters: [],
+  statement: (((c_arith_c_clamp 9 7 5) =? 5) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_8,
+  parameters: [],
+  statement: (((c_arith_c_clamp 0 2147483648 4294967294) =? 4294967294) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_9,
+  parameters: [],
+  statement: (((c_arith_c_clamp 4294967295 2147483647 2147483649) =? 2147483647) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_10,
+  parameters: [],
+  statement: (((c_arith_c_clamp 1 2 0) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_11,
+  parameters: [],
+  statement: (((c_arith_c_clamp 2147483648 4294967294 4294967295) =? 4294967294) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_clamp_12,
+  parameters: [],
+  statement: (((c_arith_c_clamp 2147483647 2147483649 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_fnv_step,
+  parameters: [a_h : Nat, a_c : Nat],
+  result: Nat,
+  body: (CInt::mul 4294967296 (CInt::bxor 32 a_h a_c) 16777619)
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_1,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 3 3) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_2,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 5 7) =? 33555238) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_3,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 7 5) =? 33555238) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_4,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 0 128) =? 2147535232) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_5,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 4294967295 127) =? 2147432064) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_6,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 1 2) =? 50332857) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_7,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 2147483648 254) =? 2114031578) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_8,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 2147483647 129) =? 4261360474) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_9,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 2 0) =? 33555238) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_10,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 4294967294 255) =? 16674451) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_11,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 2147483649 1) =? 2147483648) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_fnv_step_12,
+  parameters: [],
+  statement: (((c_arith_c_fnv_step 65536 0) =? 26411008) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_halve,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (CInt::sar 2147483648 4294967296 2 a_x)
+}
+
+theorem{
+  name: v_c_arith_c_halve_1,
+  parameters: [],
+  statement: (((c_arith_c_halve 3) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_2,
+  parameters: [],
+  statement: (((c_arith_c_halve 5) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_3,
+  parameters: [],
+  statement: (((c_arith_c_halve 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_4,
+  parameters: [],
+  statement: (((c_arith_c_halve 4294967295) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_5,
+  parameters: [],
+  statement: (((c_arith_c_halve 1) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_6,
+  parameters: [],
+  statement: (((c_arith_c_halve 2147483648) =? 3221225472) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_7,
+  parameters: [],
+  statement: (((c_arith_c_halve 2147483647) =? 1073741823) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_8,
+  parameters: [],
+  statement: (((c_arith_c_halve 2) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_9,
+  parameters: [],
+  statement: (((c_arith_c_halve 4294967294) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_10,
+  parameters: [],
+  statement: (((c_arith_c_halve 2147483649) =? 3221225472) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_11,
+  parameters: [],
+  statement: (((c_arith_c_halve 4166772333) =? 4230869814) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_halve_12,
+  parameters: [],
+  statement: (((c_arith_c_halve 4294967289) =? 4294967292) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_in_range,
+  parameters: [a_v : Nat, a_lo : Nat, a_hi : Nat],
+  result: Nat,
+  body: (if ((not (a_v <? a_lo)) && (a_v <? a_hi)) then 1 else 0)
+}
+
+theorem{
+  name: v_c_arith_c_in_range_1,
+  parameters: [],
+  statement: (((c_arith_c_in_range 3 3 3) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_2,
+  parameters: [],
+  statement: (((c_arith_c_in_range 5 7 9) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_3,
+  parameters: [],
+  statement: (((c_arith_c_in_range 5 9 7) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_4,
+  parameters: [],
+  statement: (((c_arith_c_in_range 7 5 9) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_5,
+  parameters: [],
+  statement: (((c_arith_c_in_range 7 9 5) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_6,
+  parameters: [],
+  statement: (((c_arith_c_in_range 9 5 7) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_7,
+  parameters: [],
+  statement: (((c_arith_c_in_range 9 7 5) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_8,
+  parameters: [],
+  statement: (((c_arith_c_in_range 0 9223372036854775808 18446744073709551614) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_9,
+  parameters: [],
+  statement: (((c_arith_c_in_range 18446744073709551615 9223372036854775807 9223372036854775809) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_10,
+  parameters: [],
+  statement: (((c_arith_c_in_range 1 2 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_11,
+  parameters: [],
+  statement: (((c_arith_c_in_range 9223372036854775808 18446744073709551614 18446744073709551615) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_in_range_12,
+  parameters: [],
+  statement: (((c_arith_c_in_range 9223372036854775807 9223372036854775809 1) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_is_power_of_two,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (if ((not (a_x =? 0)) && (not (not ((CInt::band 32 a_x (CInt::sub 4294967296 a_x 1)) =? 0)))) then 1 else 0)
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_1,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 3) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_2,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 5) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_3,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_4,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 4294967295) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_5,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_6,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 2147483648) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_7,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 2147483647) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_8,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 2) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_9,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 4294967294) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_10,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 2147483649) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_11,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 256) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_is_power_of_two_12,
+  parameters: [],
+  statement: (((c_arith_c_is_power_of_two 4294967196) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_less_mixed,
+  parameters: [a_a : Nat, a_b : Nat],
+  result: Nat,
+  body: (if (a_a <? a_b) then 1 else 0)
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_1,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 3 3) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_2,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 5 7) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_3,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 7 5) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_4,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 0 2147483648) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_5,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 4294967295 2147483647) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_6,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 1 2) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_7,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 2147483648 4294967294) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_8,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 2147483647 2147483649) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_9,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 2 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_10,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 4294967294 4294967295) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_11,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 2147483649 1) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_less_mixed_12,
+  parameters: [],
+  statement: (((c_arith_c_less_mixed 4294967196 4294967289) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_low_byte,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (CInt::wrap 256 a_x)
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_1,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 3) =? 3) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_2,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 5) =? 5) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_3,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_4,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 4294967295) =? 255) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_5,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_6,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 2147483648) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_7,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 2147483647) =? 255) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_8,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 2) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_9,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 4294967294) =? 254) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_10,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 2147483649) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_11,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 4294967196) =? 156) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_low_byte_12,
+  parameters: [],
+  statement: (((c_arith_c_low_byte 65535) =? 255) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_max2,
+  parameters: [a_a : Nat, a_b : Nat],
+  result: Nat,
+  body: (if (CInt::slt 2147483648 4294967296 a_b a_a) then a_a else a_b)
+}
+
+theorem{
+  name: v_c_arith_c_max2_1,
+  parameters: [],
+  statement: (((c_arith_c_max2 3 3) =? 3) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_2,
+  parameters: [],
+  statement: (((c_arith_c_max2 5 7) =? 7) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_3,
+  parameters: [],
+  statement: (((c_arith_c_max2 7 5) =? 7) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_4,
+  parameters: [],
+  statement: (((c_arith_c_max2 0 2147483648) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_5,
+  parameters: [],
+  statement: (((c_arith_c_max2 4294967295 2147483647) =? 2147483647) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_6,
+  parameters: [],
+  statement: (((c_arith_c_max2 1 2) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_7,
+  parameters: [],
+  statement: (((c_arith_c_max2 2147483648 4294967294) =? 4294967294) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_8,
+  parameters: [],
+  statement: (((c_arith_c_max2 2147483647 2147483649) =? 2147483647) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_9,
+  parameters: [],
+  statement: (((c_arith_c_max2 2 0) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_10,
+  parameters: [],
+  statement: (((c_arith_c_max2 4294967294 4294967295) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_11,
+  parameters: [],
+  statement: (((c_arith_c_max2 2147483649 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max2_12,
+  parameters: [],
+  statement: (((c_arith_c_max2 10 10) =? 10) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_max3,
+  parameters: [a_a : Nat, a_b : Nat, a_c : Nat],
+  result: Nat,
+  body: (c_arith_c_max2 (c_arith_c_max2 a_a a_b) a_c)
+}
+
+theorem{
+  name: v_c_arith_c_max3_1,
+  parameters: [],
+  statement: (((c_arith_c_max3 3 3 3) =? 3) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_2,
+  parameters: [],
+  statement: (((c_arith_c_max3 5 7 9) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_3,
+  parameters: [],
+  statement: (((c_arith_c_max3 5 9 7) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_4,
+  parameters: [],
+  statement: (((c_arith_c_max3 7 5 9) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_5,
+  parameters: [],
+  statement: (((c_arith_c_max3 7 9 5) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_6,
+  parameters: [],
+  statement: (((c_arith_c_max3 9 5 7) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_7,
+  parameters: [],
+  statement: (((c_arith_c_max3 9 7 5) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_8,
+  parameters: [],
+  statement: (((c_arith_c_max3 0 2147483648 4294967294) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_9,
+  parameters: [],
+  statement: (((c_arith_c_max3 4294967295 2147483647 2147483649) =? 2147483647) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_10,
+  parameters: [],
+  statement: (((c_arith_c_max3 1 2 0) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_11,
+  parameters: [],
+  statement: (((c_arith_c_max3 2147483648 4294967294 4294967295) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_max3_12,
+  parameters: [],
+  statement: (((c_arith_c_max3 2147483647 2147483649 1) =? 2147483647) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_negate,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (if ((CInt::add 18446744073709551616 (CInt::bnot 18446744073709551616 (CInt::neg 18446744073709551616 a_x)) (CInt::sext 2147483648 18446744069414584320 1)) =? (CInt::neg 18446744073709551616 (CInt::neg 18446744073709551616 (CInt::neg 18446744073709551616 a_x)))) then (CInt::neg 18446744073709551616 a_x) else (CInt::sext 2147483648 18446744069414584320 0))
+}
+
+theorem{
+  name: v_c_arith_c_negate_1,
+  parameters: [],
+  statement: (((c_arith_c_negate 3) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_2,
+  parameters: [],
+  statement: (((c_arith_c_negate 5) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_3,
+  parameters: [],
+  statement: (((c_arith_c_negate 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_4,
+  parameters: [],
+  statement: (((c_arith_c_negate 18446744073709551615) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_5,
+  parameters: [],
+  statement: (((c_arith_c_negate 1) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_6,
+  parameters: [],
+  statement: (((c_arith_c_negate 9223372036854775808) =? 9223372036854775808) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_7,
+  parameters: [],
+  statement: (((c_arith_c_negate 9223372036854775807) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_8,
+  parameters: [],
+  statement: (((c_arith_c_negate 2) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_9,
+  parameters: [],
+  statement: (((c_arith_c_negate 18446744073709551614) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_10,
+  parameters: [],
+  statement: (((c_arith_c_negate 9223372036854775809) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_11,
+  parameters: [],
+  statement: (((c_arith_c_negate 255) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_negate_12,
+  parameters: [],
+  statement: (((c_arith_c_negate 65536) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_rotl8,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (CInt::bor 32 (CInt::wrap 4294967296 (prim multiply a_x 256 : Nat)) (prim quotient a_x 16777216 0 : Nat))
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_1,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 3) =? 768) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_2,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 5) =? 1280) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_3,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_4,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 4294967295) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_5,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 1) =? 256) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_6,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 2147483648) =? 128) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_7,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 2147483647) =? 4294967167) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_8,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 2) =? 512) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_9,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 4294967294) =? 4294967039) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_10,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 2147483649) =? 384) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_11,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 256) =? 65536) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_rotl8_12,
+  parameters: [],
+  statement: (((c_arith_c_rotl8 65536) =? 16777216) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_scale,
+  parameters: [a_a : Nat, a_b : Nat],
+  result: Nat,
+  body: (CInt::mul 18446744073709551616 (CInt::sext 2147483648 18446744069414584320 a_a) (CInt::sext 32768 18446744073709486080 a_b))
+}
+
+theorem{
+  name: v_c_arith_c_scale_1,
+  parameters: [],
+  statement: (((c_arith_c_scale 3 3) =? 9) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_2,
+  parameters: [],
+  statement: (((c_arith_c_scale 5 7) =? 35) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_3,
+  parameters: [],
+  statement: (((c_arith_c_scale 7 5) =? 35) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_4,
+  parameters: [],
+  statement: (((c_arith_c_scale 0 32768) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_5,
+  parameters: [],
+  statement: (((c_arith_c_scale 4294967295 32767) =? 18446744073709518849) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_6,
+  parameters: [],
+  statement: (((c_arith_c_scale 1 2) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_7,
+  parameters: [],
+  statement: (((c_arith_c_scale 2147483648 65534) =? 4294967296) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_8,
+  parameters: [],
+  statement: (((c_arith_c_scale 2147483647 32769) =? 18446673707112890367) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_9,
+  parameters: [],
+  statement: (((c_arith_c_scale 2 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_10,
+  parameters: [],
+  statement: (((c_arith_c_scale 4294967294 65535) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_11,
+  parameters: [],
+  statement: (((c_arith_c_scale 2147483649 1) =? 18446744071562067969) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_scale_12,
+  parameters: [],
+  statement: (((c_arith_c_scale 65535 256) =? 16776960) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_sign,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (CInt::sub 4294967296 (if (CInt::slt 2147483648 4294967296 0 a_x) then 1 else 0) (if (CInt::slt 2147483648 4294967296 a_x 0) then 1 else 0))
+}
+
+theorem{
+  name: v_c_arith_c_sign_1,
+  parameters: [],
+  statement: (((c_arith_c_sign 3) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_2,
+  parameters: [],
+  statement: (((c_arith_c_sign 5) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_3,
+  parameters: [],
+  statement: (((c_arith_c_sign 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_4,
+  parameters: [],
+  statement: (((c_arith_c_sign 4294967295) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_5,
+  parameters: [],
+  statement: (((c_arith_c_sign 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_6,
+  parameters: [],
+  statement: (((c_arith_c_sign 2147483648) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_7,
+  parameters: [],
+  statement: (((c_arith_c_sign 2147483647) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_8,
+  parameters: [],
+  statement: (((c_arith_c_sign 2) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_9,
+  parameters: [],
+  statement: (((c_arith_c_sign 4294967294) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_10,
+  parameters: [],
+  statement: (((c_arith_c_sign 2147483649) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_11,
+  parameters: [],
+  statement: (((c_arith_c_sign 100) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_sign_12,
+  parameters: [],
+  statement: (((c_arith_c_sign 1470258901) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_signed_split,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (CInt::add 4294967296 (CInt::sdiv 2147483648 4294967296 a_x (CInt::neg 4294967296 3)) (CInt::srem 2147483648 4294967296 a_x 5))
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_1,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 3) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_2,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 5) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_3,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_4,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 4294967295) =? 4294967295) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_5,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_6,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 2147483648) =? 715827879) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_7,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 2147483647) =? 3579139416) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_8,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 2) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_9,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 4294967294) =? 4294967294) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_10,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 2147483649) =? 715827880) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_11,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 4294967196) =? 33) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_signed_split_12,
+  parameters: [],
+  statement: (((c_arith_c_signed_split 255) =? 4294967211) = true),
+  proof: decide{},
+  axioms: []
+}
+
+definition{
+  name: c_arith_c_split7,
+  parameters: [a_x : Nat],
+  result: Nat,
+  body: (CInt::add 4294967296 (prim quotient a_x 7 0 : Nat) (prim remainder a_x 7 0 : Nat))
+}
+
+theorem{
+  name: v_c_arith_c_split7_1,
+  parameters: [],
+  statement: (((c_arith_c_split7 3) =? 3) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_2,
+  parameters: [],
+  statement: (((c_arith_c_split7 5) =? 5) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_3,
+  parameters: [],
+  statement: (((c_arith_c_split7 0) =? 0) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_4,
+  parameters: [],
+  statement: (((c_arith_c_split7 4294967295) =? 613566759) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_5,
+  parameters: [],
+  statement: (((c_arith_c_split7 1) =? 1) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_6,
+  parameters: [],
+  statement: (((c_arith_c_split7 2147483648) =? 306783380) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_7,
+  parameters: [],
+  statement: (((c_arith_c_split7 2147483647) =? 306783379) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_8,
+  parameters: [],
+  statement: (((c_arith_c_split7 2) =? 2) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_9,
+  parameters: [],
+  statement: (((c_arith_c_split7 4294967294) =? 613566758) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_10,
+  parameters: [],
+  statement: (((c_arith_c_split7 2147483649) =? 306783381) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_11,
+  parameters: [],
+  statement: (((c_arith_c_split7 3493382186) =? 499054598) = true),
+  proof: decide{},
+  axioms: []
+}
+
+theorem{
+  name: v_c_arith_c_split7_12,
+  parameters: [],
+  statement: (((c_arith_c_split7 2815408610) =? 402201230) = true),
+  proof: decide{},
+  axioms: []
+}
+
+\end{semanticmodule}
+\end{lexlean}

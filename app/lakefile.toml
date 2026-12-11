@@ -1,0 +1,6 @@
+name = "PrismUoc"
+version = "0.1.0"
+defaultTargets = ["PrismUoc"]
+
+[[lean_lib]]
+name = "PrismUoc"
