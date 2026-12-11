@@ -135,3 +135,26 @@ these by how many functions each stops.
 ## Licence
 
 MIT OR Apache-2.0.
+
+## The refusal register
+
+`uorc lift` says whether a function is lifted. A large project asks an earlier question: which
+construct, built next, frees the most functions? `uorc register` answers by measurement.
+
+```
+python -m uorc register --cmds LIST --root BUILD_ROOT --out DIR
+python -m uorc queue DIR...
+```
+
+For every function a file defines, under that file's own compile command, it lists every cause
+that stops the lift, not only the first. The queue then gives two counts per cause and per family
+of causes: the functions it touches, and the functions it alone stops. The second is the work order.
+
+- A row holds a name, a place, a key and causes. No text of the source is kept.
+- A direct call is a boundary, as it is for the lifter of compiled code, so a function is charged
+  with its own causes and not its callees'.
+- `translated` means the translator admitted the body. Nothing was compiled, run or checked.
+- Functions that headers define are skipped unless `--headers` is given; the unit row counts them.
+- `queue` merges the per-file rows of runs made in shards, counting a function once.
+
+It is measured on the C in this repository only (`UC-12`, level open).

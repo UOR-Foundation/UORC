@@ -41,6 +41,12 @@ The three honesty levels (R2):
 | --- | --- | --- | --- |
 | `UC-11` | `open` | The signature table gives, for each function of a C file under its own compile command, the names, C types, widths and signedness clang states, and the layout of each struct a signature mentions; it is measured against the C under tests/c and asserts nothing about any other file |  |
 
+## register
+
+| ID | Level | Statement | Evidence |
+| --- | --- | --- | --- |
+| `UC-12` | `open` | The refusal register gives, for each function a C file defines under its own compile command, every cause that stops the lift and none of the file's text, and ranks causes and their families by the functions each alone stops; a direct call is taken as a boundary and translated means only that the translator admitted the body; it is measured against the C under fixtures/ and tests/c and asserts nothing about any other file |  |
+
 ## lift
 
 | ID | Level | Statement | Evidence |
