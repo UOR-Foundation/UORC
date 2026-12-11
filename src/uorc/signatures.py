@@ -88,7 +88,9 @@ def data_model(compiler, flags, cwd):
 def top_level(compiler, args, cwd):
     """Each top-level declaration of clang's JSON AST, decoded one at a time, so memory holds one declaration, not the unit."""
     cmd, kw = process(compiler, args, cwd)
-    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    import tempfile
+    errors = tempfile.TemporaryFile()
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **kw)
     decode, parse, buf, pos, started, eof = codecs.getincrementaldecoder("utf-8")("replace"), json.JSONDecoder(), "", 0, False, False
 
     def more():
@@ -116,44 +118,57 @@ def top_level(compiler, args, cwd):
             if buf[pos] == "]":
                 break
             try:
-                node, pos = parse.raw_decode(buf, pos)
+                node, end = parse.raw_decode(buf, pos)
             except json.JSONDecodeError:
                 if eof:
                     raise Refused("clang's AST ended inside a declaration")
                 more()
                 continue
-            yield node
+            raw, pos = buf[pos:end], end
+            yield node, raw
     finally:
         p.stdout.close()
-        err = p.stderr.read().decode(errors="replace")
-        p.stderr.close()
         code = p.wait()
+        errors.seek(0)
+        err = errors.read().decode(errors="replace")
+        errors.close()
     if code != 0:
         raise Refused((err.strip().splitlines() or ["the compiler refused the file"])[0][:200])
 
 
+PLACE = re.compile(r'"includedFrom": \{\s*"file": "(?:[^"\\\\]|\\\\.)*"|"file": "((?:[^"\\\\]|\\\\.)*)"|"line": (\d+)')
+
+
 class Places:
-    """clang prints a file or a line only where it changes; carry both, in print order."""
+    """clang prints a file or a line only where it changes. A declaration's own place is the last one printed
+    before it, changed by what its `loc` prints; the place after it is the last one its text prints, which is
+    found in the text itself, so no body is walked."""
 
     def __init__(self):
         self.file, self.line = None, None
 
-    def see(self, node):
-        for key, value in list(node.items()):
-            if key == "file":
-                self.file = value
-            elif key == "line":
-                self.line = value
-            elif key == "includedFrom":
-                pass
-            elif isinstance(value, dict):
-                self.see(value)
-                if key == "loc":
-                    node["_file"], node["_line"], node["_col"] = self.file, self.line, (value.get("expansionLoc") or value).get("col")
-            elif isinstance(value, list):
-                for item in value:
-                    if isinstance(item, dict):
-                        self.see(item)
+    def own(self, loc):
+        for part in (loc.get("spellingLoc"), loc.get("expansionLoc"), None if "spellingLoc" in loc else loc):
+            if part:
+                self.file, self.line = part.get("file", self.file), part.get("line", self.line)
+        return self.file, self.line, (loc.get("expansionLoc") or loc).get("col")
+
+    def after(self, raw):
+        file = line = None
+        for m in PLACE.finditer(raw):
+            if m.group(1) is not None:
+                file = m.group(1)
+            elif m.group(2) is not None:
+                line = m.group(2)
+        if file is not None:
+            self.file = json.loads('"' + file + '"')
+        if line is not None:
+            self.line = int(line)
+
+    def see(self, node, raw):
+        if isinstance(node.get("loc"), dict):
+            node["_file"], node["_line"], node["_col"] = self.own(node["loc"])
+        self.after(raw)
 
 
 class Types:
@@ -181,13 +196,14 @@ class Types:
     def describe(self, c_type, depth=0):
         s = self.canonical(c_type)
         out = {"c_type": c_type, "canonical": s, "kind": "other", "bits": None, "signed": None}
-        if "(*" in s or s.endswith(")"):
+        tag = s.split(" ")[0] in ("struct", "union", "enum")
+        if "(*" in s or (s.endswith(")") and not tag):
             out.update(kind="function-pointer", bits=self.model["pointer"])
         elif s.endswith("]"):
             out.update(kind="array")
         elif s.endswith("*"):
             raw = c_type.strip()
-            while raw.split()[-1] in QUALIFIERS:
+            while raw.split() and raw.split()[-1] in QUALIFIERS:
                 raw = " ".join(raw.split()[:-1])
             target = raw[:-1].strip() if raw.endswith("*") else s[:-1].strip()
             out.update(kind="pointer", bits=self.model["pointer"], pointee_const="const" in target.split())
@@ -203,8 +219,8 @@ class Types:
             out.update(kind="float", bits={"float": 32, "double": 64}.get(s))
         elif s == "void":
             out.update(kind="void", bits=0)
-        elif s.split()[0] in ("struct", "union", "enum"):
-            out.update(kind=s.split()[0])
+        elif tag:
+            out.update(kind=s.split(" ")[0])
         return out
 
     def result(self, function_type):
@@ -230,7 +246,7 @@ def layouts(text, types, unnamed):
     """clang's record layouts, each as its fields with offsets in bits; nested members keep the whole path as their name."""
     out = {}
     for block in text.split("*** Dumping AST Record Layout")[1:]:
-        lines = [re.match(r"\s*(\d+)(?::(\d+)-(\d+))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
+        lines = [re.match(r"\s*(\d+)(?::(\d*)-(\d*))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
         lines = [m for m in lines if m]
         size = re.search(r"\[sizeof=(\d+)(?:, dsize=\d+)?, align=(\d+)", block)
         if not lines or not size:
@@ -242,17 +258,18 @@ def layouts(text, types, unnamed):
             name = f"{m.group(1)} {alias}" if alias else name
         fields, path = [], []
         for ln in lines[1:]:
-            level, text_ = len(ln.group(4)) // 2, ln.group(5).strip()
-            if text_.endswith(")") and ("(anonymous at" in text_ or "(unnamed at" in text_):
-                c_type, field = text_, ""
+            level, text_ = max(1, len(ln.group(4)) // 2), ln.group(5)
+            if text_.endswith(" ") or " " not in text_.strip():
+                c_type, field = text_.strip(), ""   # clang ends the line with a space where a member has no name
             else:
                 c_type, _, field = text_.rpartition(" ")
             path = path[:level - 1] + [field]
             d = types.describe(c_type, 1)
-            bit, last = ln.group(2), ln.group(3)
+            bit, last = ln.group(2), ln.group(3)   # "4:-" is a zero-width bit-field: bit and last are empty
             fields.append({"name": ".".join(p for p in path if p), "depth": level, "c_type": c_type, "kind": d["kind"],
                            "offset_bits": 8 * int(ln.group(1)) + (int(bit) if bit else 0),
-                           "bits": (int(last) - int(bit) + 1) if bit else d["bits"], "signed": d["signed"], "bit_field": bool(bit)})
+                           "bits": (int(last) - int(bit) + 1) if bit and last else 0 if bit is not None else d["bits"],
+                           "signed": d["signed"], "bit_field": bit is not None})
         out[name] = {"row": "struct", "name": name, "size_bits": 8 * int(size.group(1)), "align_bits": 8 * int(size.group(2)), "fields": fields}
     return out
 
@@ -263,8 +280,8 @@ def table(compiler, flags, source, cwd=None, with_layouts=False, declared=False)
     model = data_model(compiler, flags, cwd)
     types, places, functions, unnamed, records = Types(model), Places(), {}, {}, {}
     args = flags + ["-w", "-fsyntax-only"] + (["-Xclang", "-skip-function-bodies"] if declared else []) + ["-Xclang", "-ast-dump=json", source]
-    for node in top_level(compiler, args, cwd):
-        places.see(node)
+    for node, raw in top_level(compiler, args, cwd):
+        places.see(node, raw)
         kind = node.get("kind")
         if kind == "TypedefDecl":
             t = node["type"]
@@ -325,7 +342,16 @@ def render(rows):
 
 def unit_rows(cmd, source, extra, root, with_layouts, declared):
     compiler, flags, source = read_command(cmd) if cmd else ("clang", list(DIALECT), source.replace("\\", "/"))
-    return source, table(compiler, flags + extra, source, root, with_layouts, declared)
+    try:
+        return source, table(compiler, flags + extra, source, root, with_layouts, declared)
+    except Refused as r:
+        if declared and "skip-function-bodies" in str(r):
+            raise Refused("this clang has no -skip-function-bodies, so --declared cannot run; leave it out")
+        raise
+    except Exception as e:   # a defect of this tool: say where, and nothing of the unit's text
+        import traceback
+        at = traceback.extract_tb(e.__traceback__)[-1]
+        raise Refused(f"internal: {type(e).__name__} at {os.path.basename(at.filename)}:{at.lineno} in {at.name}")
 
 
 def main(argv, out):

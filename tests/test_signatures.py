@@ -100,5 +100,47 @@ class Signatures(unittest.TestCase):
         self.assertTrue(all(r["defined"] is None for r in rows[1:]))
 
 
+class OddShapes(unittest.TestCase):
+    """The shapes a large project has and a small test does not: found by the first run on one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.code, out = table("--root", C, "odd.c", "--layouts")
+        rows = [json.loads(line) for line in out.decode().splitlines()]
+        cls.fn = {r["name"]: r for r in rows if r["row"] == "function"}
+        cls.st = {r["name"]: r for r in rows if r["row"] == "struct"}
+
+    def test_unnamed_and_zero_width_bit_fields_and_anonymous_members(self):
+        self.assertEqual(self.code, 0)
+        fields = [(f["name"], f["depth"], f["offset_bits"], f["bits"], f["bit_field"], f["kind"]) for f in self.st["struct packed_bits"]["fields"]]
+        self.assertEqual(fields, [("low", 1, 0, 3, True, "int"), ("", 1, 3, 5, True, "int"), ("", 1, 32, 0, True, "int"),
+                                  ("wide", 1, 64, 64, False, "int"), ("", 1, 128, None, False, "union"),
+                                  ("inner", 2, 128, 32, False, "int"), ("raw", 2, 128, None, False, "array")])
+
+    def test_functions_a_macro_defines_and_two_on_one_line(self):
+        self.assertEqual([(n, self.fn[n]["line"], self.fn[n]["static"]) for n in ("low_get", "low_set")], [("low_get", 19, True), ("low_set", 19, True)])
+        self.assertEqual((self.fn["tail_line"]["line"], self.fn["same_line"]["line"]), (41, 41))
+        self.assertEqual(self.fn["old_style"]["line"], 23)
+
+    def test_a_result_clang_does_not_resolve_is_other_not_a_guess(self):
+        for name in ("typed_by_expression", "pick_callback"):
+            self.assertEqual((self.fn[name]["result"]["kind"], self.fn[name]["result"]["bits"]), ("other", None))
+
+    def test_a_defect_of_the_tool_is_a_refusal_that_names_no_text_of_the_unit(self):
+        real = signatures.table
+        signatures.table = lambda *a, **k: {}["secret_name_from_the_unit"]
+        try:
+            with self.assertRaises(signatures.Refused) as caught:
+                signatures.unit_rows(None, "odd.c", [], C, False, False)
+        finally:
+            signatures.table = real
+        self.assertRegex(str(caught.exception), r"^internal: KeyError at test_signatures\.py:\d+ in <lambda>$")
+
+    def test_places_are_read_without_walking_bodies(self):
+        places = signatures.Places()
+        places.after('{"loc": {"file": "a.c", "line": 3}, "x": {"includedFrom": {\n "file": "b.c"}, "line": 9}}')
+        self.assertEqual((places.file, places.line), ("a.c", 9))
+
+
 if __name__ == "__main__":
     unittest.main()
