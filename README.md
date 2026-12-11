@@ -88,6 +88,43 @@ Measured, not claimed, on the C under `fixtures/` with clang 21.1.8:
   `double`, division by a variable, a shift by a variable, a call of a refused
   function, a call with no body, a global, a pointer.
 
+## The signature table
+
+A lift from compiled code sees positional parameters of some width and no
+signedness. The source says more. `uorc signatures` lifts nothing: it asks clang,
+under a file's own compile command, and writes one JSON row per function, to be
+joined by function name.
+
+```sh
+uorc signatures --cmd path/.name.o.cmd --root BUILD_ROOT --layouts > name.sig.jsonl
+uorc signatures file.c --layouts -- -Iinclude -DNAME=1 > file.sig.jsonl
+```
+
+- `--cmd` reads a kbuild `.name.o.cmd` file (or any file holding one compile
+  command), keeps every flag, drops `-c`, `-o` and the dependency-file flags,
+  and runs that compiler from `--root`.
+- The first row is the unit: the source and the data model (widths of `short`,
+  `int`, `long`, pointers, the sign of `char`), read from that compiler under
+  those flags.
+- Each function row has its name, file, line, whether it is static, inline or
+  variadic, and for its result and each parameter: the C type as written, the
+  type with typedefs resolved, its kind, width and signedness, and what a
+  pointer points to and whether through `const`.
+- With `--layouts`, each struct or union a signature mentions gets a row with
+  its size and every field's offset and width in bits, nested members included.
+- Files are paths from `--root` with forward slashes. A function defined in a
+  header keeps the header in `file` and names the `.c` file that pulled it in
+  as `unit`. Statics repeat across files, so join on name and file.
+- Many units in one call: repeat `--cmd`, or give `--cmds LIST` (one path a
+  line), with `--out DIR`. Each unit gets `DIR/<source>.sig.jsonl`, and
+  `DIR/summary.jsonl` has one row per unit, refused ones included.
+- `--declared` skips function bodies: faster, lists every declared function,
+  and writes `"defined": null` because it can no longer tell.
+
+What clang's AST does not state is written as `null`, never guessed: an enum's
+width, for one. Measured on the C under `tests/c` only (`UC-11`, level `open`);
+it has not been run on a large project.
+
 ## What it does not do yet
 
 Pointers and memory, structs, loops, `switch`, enums, floats, and anything a

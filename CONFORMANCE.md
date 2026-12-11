@@ -35,6 +35,12 @@ The three honesty levels (R2):
 | --- | --- | --- | --- |
 | `UC-10` | `build` | CInt, the model of C's integers as patterns below two to the width, answers as the declared dialect does on wrapping at the width, signed against unsigned order, division truncating toward zero, the sign of a remainder, a signed right shift, sign extension and the bitwise operators | `CInt.unsigned_add_wraps_at_the_width`, `CInt.signed_add_wraps_under_fwrapv`, `CInt.minus_one_is_below_zero_signed_and_above_unsigned`, `CInt.signed_division_truncates_toward_zero`, `CInt.signed_remainder_takes_the_sign_of_the_dividend`, `CInt.signed_right_shift_keeps_the_sign`, `CInt.sign_extension_keeps_the_value`, `CInt.bitwise_operators_answer_bit_by_bit` |
 
+## signatures
+
+| ID | Level | Statement | Evidence |
+| --- | --- | --- | --- |
+| `UC-11` | `open` | The signature table gives, for each function of a C file under its own compile command, the names, C types, widths and signedness clang states, and the layout of each struct a signature mentions; it is measured against the C under tests/c and asserts nothing about any other file |  |
+
 ## lift
 
 | ID | Level | Statement | Evidence |
