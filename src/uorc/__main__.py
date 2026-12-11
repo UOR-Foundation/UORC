@@ -1,8 +1,8 @@
-"""uoc: route, lift and register.
+"""uorc: route, lift and register.
 
-  python -m uoc route              answer one request read from stdin, as the model does
-  python -m uoc lift PATH [OUT]    lift every function of the C files under PATH; write OUT/Lifted.lex.tex and OUT/frontier.toml
-  python -m uoc model              write UOC's own model in app/src from model/routes.toml and the C under fixtures/
+  python -m uorc route              answer one request read from stdin, as the model does
+  python -m uorc lift PATH [OUT]    lift every function of the C files under PATH; write OUT/Lifted.lex.tex and OUT/frontier.toml
+  python -m uorc model              write UORC's own model in app/src from model/routes.toml and the C under fixtures/
 """
 from __future__ import annotations
 

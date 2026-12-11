@@ -1,4 +1,4 @@
-# model/routes.toml --- UOC's route table, the single source both sides read.
+# model/routes.toml --- UORC's route table, the single source both sides read.
 #
 # A route maps one kind of C fact, which the ingest stage reads from a C
 # project (the build's compile commands, and clang's AST of every translation
@@ -7,13 +7,13 @@
 #
 # Two implementations of this table must agree byte for byte:
 #
-# * the LexLean model `app/src/Routes.lex.tex`, UOC's own Prism application,
+# * the LexLean model `app/src/Routes.lex.tex`, UORC's own Prism application,
 #   whose acceptance vectors (below, `[[vector]]`) `prism-code build` replays
 #   and whose theorems prove the table total and ambiguity refused;
-# * the Python router `src/uoc/routes.py`, whose conformance test
+# * the Python router `src/uorc/routes.py`, whose conformance test
 #   (`tests/test_routes.py`) replays the same vectors.
 #
-# `python -m uoc model` writes the model and its vectors from this file, so
+# `python -m uorc model` writes the model and its vectors from this file, so
 # the two cannot drift: the test refuses a model that is not that generation
 # byte for byte.
 #
@@ -36,7 +36,7 @@
 #
 # `facet` is one of: arch, features, behavior, design, sec, qual, release.
 
-spec = "uoc/routes/1"
+spec = "uorc/routes/1"
 
 [[route]]
 id = "UC-R01"

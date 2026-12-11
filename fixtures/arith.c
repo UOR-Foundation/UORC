@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-/* Plain C written for UOC: integer arithmetic, no pointers, no library. */
+/* Plain C written for UORC: integer arithmetic, no pointers, no library. */
 
 typedef unsigned int u32;
 typedef unsigned char u8;

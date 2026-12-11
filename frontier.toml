@@ -1,4 +1,4 @@
-# The lift register, written by uoc from fixtures: every function by the
+# The lift register, written by uorc from fixtures: every function by the
 # kappa of its question (file, name and its clang AST). A lifted
 # kappa is a claim Lean's kernel checked against the compiled original's answers; a later
 # run that decides it unlifted is a regression. [lift] counts the functions
@@ -13,7 +13,7 @@
 #   form: 4
 #   type: 1
 
-spec = "uoc/register/1"
+spec = "uorc/register/1"
 
 [original]
 target = "x86_64-linux-gnu"

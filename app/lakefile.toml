@@ -1,6 +1,6 @@
-name = "PrismUoc"
+name = "PrismUorc"
 version = "0.1.0"
-defaultTargets = ["PrismUoc"]
+defaultTargets = ["PrismUorc"]
 
 [[lean_lib]]
-name = "PrismUoc"
+name = "PrismUorc"

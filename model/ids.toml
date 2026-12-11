@@ -32,9 +32,9 @@
 
 spec = "template/2"
 
-# The UC rows are UOC's own Prism model in app/: the route table of
+# The UC rows are UORC's own Prism model in app/: the route table of
 # model/routes.toml, every refusal it answers, the CInt model of C's integers,
-# and the lift of the C under fixtures/. `python -m uoc model` writes the model
+# and the lift of the C under fixtures/. `python -m uorc model` writes the model
 # from model/routes.toml and fixtures/, and writes the theorems of UC-09 below,
 # which grow with the lift; every other line of this file is authored.
 
@@ -42,7 +42,7 @@ spec = "template/2"
 id = "UC-01"
 level = "build"
 suite = "routes"
-statement = "UOC's application answers every C fact kind of model/routes.toml with its route, its Prism record and its facet"
+statement = "UORC's application answers every C fact kind of model/routes.toml with its route, its Prism record and its facet"
 theorems = ["App.answers_with_the_route_table", "Routes.answers_vector_1", "Routes.answers_vector_2", "Routes.answers_vector_3"]
 
 [[id]]

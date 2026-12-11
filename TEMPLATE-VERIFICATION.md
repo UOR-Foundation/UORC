@@ -31,7 +31,7 @@ with no violation.
 | policy | a line added to `AGENTS.md` | `contract.policy-drift` |
 | contract | the register's spec is `template/3` | `contract.spec` |
 
-## UOC's own planted defects
+## UORC's own planted defects
 
 Each was applied in place, run with `prism-code check`, and restored; restored,
 `check` exits 0 with 226 of 226 theorems proved.

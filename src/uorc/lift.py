@@ -39,7 +39,7 @@ INT_TYPES = {"_Bool": (8, False), "char": (8, True), "signed char": (8, True), "
              "long": (64, True), "unsigned long": (64, False), "long long": (64, True), "unsigned long long": (64, False)}
 UNSIGNED = {8: "unsigned char", 16: "unsigned short", 32: "unsigned int", 64: "unsigned long"}
 MODEL_ASSERT = ("_Static_assert(sizeof(short) == 2 && sizeof(int) == 4 && sizeof(long) == 8 && sizeof(long long) == 8 "
-                "&& (char)-1 < 0 && (-1 >> 1) == -1, \"uoc: not the declared data model\");")
+                "&& (char)-1 < 0 && (-1 >> 1) == -1, \"uorc: not the declared data model\");")
 
 
 class Refuse(Exception):
@@ -434,12 +434,12 @@ def translate(fn, lifted, used):
 
 def shell(script, stdin):
     """Run a POSIX shell script with clang on its path: natively, or inside WSL on Windows."""
-    prefix = ["wsl", "-e", "sh", "-c"] if os.name == "nt" and not os.environ.get("UOC_CLANG") else ["sh", "-c"]
+    prefix = ["wsl", "-e", "sh", "-c"] if os.name == "nt" and not os.environ.get("UORC_CLANG") else ["sh", "-c"]
     return subprocess.run(prefix + [script], input=stdin, capture_output=True)
 
 
 def clang():
-    return os.environ.get("UOC_CLANG", "clang")
+    return os.environ.get("UORC_CLANG", "clang")
 
 
 def ast_of(source: bytes):
@@ -485,7 +485,7 @@ def run_original(source: bytes, fns, vectors):
             call = fn.name + "(" + ", ".join("(%s)%dULL" % (p["type"]["qualType"], a) for p, a in zip(fn.parms, args)) + ")"
             lines.append(f"\tprintf(\"%llu\\n\", (unsigned long long)({UNSIGNED[fn.rtype.bits]})({call}));")
             plan.append((fn, args))
-    harness = (b"#define main uoc_original_main\n#line 1 \"original.c\"\n" + source + b"\n#undef main\n"
+    harness = (b"#define main uorc_original_main\n#line 1 \"original.c\"\n" + source + b"\n#undef main\n"
                + f"int printf(const char *, ...);\n{MODEL_ASSERT}\nint main(void)\n{{\n".encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n")
     script = (f"f=$(mktemp) && {clang()} {' '.join(DIALECT)} -O2 -w -x c - -o \"$f\" && \"$f\"; r=$?; rm -f \"$f\"; exit $r")
     r = shell(script, harness)

@@ -13,8 +13,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 def load(path=None):
     data = tomllib.loads(pathlib.Path(path or ROOT / "model" / "routes.toml").read_text(encoding="utf-8"))
-    if data.get("spec") != "uoc/routes/1":
-        raise ValueError("model/routes.toml: spec is not uoc/routes/1")
+    if data.get("spec") != "uorc/routes/1":
+        raise ValueError("model/routes.toml: spec is not uorc/routes/1")
     return data["route"], [vector_request(v) for v in data["vector"]]
 
 

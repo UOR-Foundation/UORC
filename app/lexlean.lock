@@ -1,16 +1,16 @@
 spec = "lexlean/lock/2"
 language = "1.2"
 compiler_semantics = "4b3ed2378d6c43bb32a41d466cf140337e8b1cedc5e1f345aaf3395f488f63a9"
-project_config_sha256 = "a99554451e275d8c579bd8bb4fa76eba4a5f455360fbe669ee6a89c03bf574d6"
+project_config_sha256 = "df9620e8836bcd034faac0793c60842c53b34d5d2685fb476f621842588114fb"
 lean_toolchain = "leanprover/lean4:v4.32.2"
 
 [[workspace_file]]
 path = "lake-manifest.json"
-sha256 = "96a8142161a41f107c14b1d63cbec73833a8d50ee76f850e19caff8e0f0868ef"
+sha256 = "0255f794f886f783fd19eb995be6bd66ce6d24258c573f82ccc147d1e13cbdbe"
 
 [[workspace_file]]
 path = "lakefile.toml"
-sha256 = "5aabb6f386fc7cca2871cdfa537b413c91e09d0dca9961b38b2472dfc9b2e8f1"
+sha256 = "e1743d0d2493e6d3b60119049a6a6c20d17b637013e55e26883e62044f2b07be"
 
 [[workspace_file]]
 path = "lean-toolchain"

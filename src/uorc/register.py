@@ -22,7 +22,7 @@ def frontier(rows, source, target, dialect):
     kinds = collections.Counter(r["kind"] for r in rows)
     stops = collections.Counter(cause(r) for r in rows if r["kind"] != "lifted")
     by_reason = collections.Counter(r["reason"] for r in rows if r["kind"] == "residue")
-    out = [f"# The lift register, written by uoc from {source}: every function by the",
+    out = [f"# The lift register, written by uorc from {source}: every function by the",
            "# kappa of its question (file, name and its clang AST). A lifted",
            "# kappa is a claim Lean's kernel checked against the compiled original's answers; a later",
            "# run that decides it unlifted is a regression. [lift] counts the functions",
@@ -31,7 +31,7 @@ def frontier(rows, source, target, dialect):
            f"# Honesty report: {kinds['lifted']} of {len(rows)} functions are lifted; {kinds['residue']}",
            f"# are residue, {kinds['foreign']} foreign and {kinds['effect']} effect rows.", "# Residue by cause:"]
     out += [f"#   {k}: {v}" for k, v in sorted(by_reason.items())]
-    out += ["", 'spec = "uoc/register/1"', "", "[original]", f"target = {q(target)}", f"dialect = {q(dialect)}",
+    out += ["", 'spec = "uorc/register/1"', "", "[original]", f"target = {q(target)}", f"dialect = {q(dialect)}",
             "", "[lift]", f"functions = {len(rows)}"]
     out += [f"{k} = {kinds[k]}" for k in ("lifted", "residue", "foreign", "effect")]
     for (c, detail), n in sorted(stops.items(), key=lambda x: (-x[1], x[0])):

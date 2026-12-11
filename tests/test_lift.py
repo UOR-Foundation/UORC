@@ -5,7 +5,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from uoc import __main__ as cli  # noqa: E402
+from uorc import __main__ as cli  # noqa: E402
 
 
 class Lift(unittest.TestCase):

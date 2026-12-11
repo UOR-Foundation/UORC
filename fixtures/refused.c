@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-/* Plain C written for UOC: one function per cause the lift refuses today. */
+/* Plain C written for UORC: one function per cause the lift refuses today. */
 
 int emit(int code);
 

@@ -1,10 +1,10 @@
 Feature: routes
 
-  UOC's route table: each kind of C fact to the one Prism record and
+  UORC's route table: each kind of C fact to the one Prism record and
   facet it becomes, and every request it refuses, with the exact refusal.
 
   @UC-01 @build
-  Scenario: UOC's application answers every C fact kind of model/routes.toml with its route, its Prism record and its facet
+  Scenario: UORC's application answers every C fact kind of model/routes.toml with its route, its Prism record and its facet
     Given the model in app/src/Routes.lex.tex, written from model/routes.toml
     When prism-code check has Lean's kernel prove Routes.answers_vector_1
     Then the request function-body is answered route UC-R14, fact function-body, record LexLean.definition, facet behavior

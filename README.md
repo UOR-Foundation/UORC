@@ -1,8 +1,8 @@
-# UOC
+# UORC
 
 Understand what your C code does, and what has actually been checked.
 
-UOC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
+UORC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
 and [UOPython](https://github.com/UOR-Foundation/UOPython) is to Python. It
 reads a C project and turns it into a source-linked
 [Prism](https://github.com/UOR-Foundation/template) model. Its contract is
@@ -14,7 +14,7 @@ reads a C project and turns it into a source-linked
 - Everything else is recorded, with the construct that stopped it, in
   `frontier.toml`, the work queue.
 
-> **Important limit:** UOC does not prove C programs correct. A lifted function
+> **Important limit:** UORC does not prove C programs correct. A lifted function
 > is held to the original, compiled by clang, on sampled inputs, boundaries
 > first. That is differential evidence that Lean's kernel checks, not a proof
 > for every input.
@@ -23,18 +23,18 @@ reads a C project and turns it into a source-linked
 
 ```sh
 python -m pip install -e .            # Python 3.11 or later; no dependencies
-uoc lift path/to/project out          # writes out/Lifted.lex.tex and out/frontier.toml
-printf 'function-body' | uoc route    # answers as the model does
+uorc lift path/to/project out          # writes out/Lifted.lex.tex and out/frontier.toml
+printf 'function-body' | uorc route    # answers as the model does
 npx prism-code check                  # Lean's kernel proves every theorem of app/
-npx prism-code build                  # writes app/.prism/build/uoc.holo and replays its vectors
+npx prism-code build                  # writes app/.prism/build/uorc.holo and replays its vectors
 ```
 
-The lift needs `clang` on the path (`UOC_CLANG` names another). On Windows it
+The lift needs `clang` on the path (`UORC_CLANG` names another). On Windows it
 runs clang inside WSL. `check` and `build` need neither.
 
 ## What it reads, and why the source
 
-UOC reads **clang's AST of the C source** (`-ast-dump=json`), not LLVM IR. In
+UORC reads **clang's AST of the C source** (`-ast-dump=json`), not LLVM IR. In
 that AST every conversion C makes silently, the integer promotions and the usual
 arithmetic conversions, is already an explicit node carrying its type. So the
 lift reads C's conversion rules from the compiler that implements them and never
@@ -52,9 +52,9 @@ asserts that data model at compile time.
 | Part | Path | What it is |
 | --- | --- | --- |
 | Route table | `model/routes.toml` | 30 kinds of C fact, each to one Prism record and facet, plus the vectors. The one source both sides read. |
-| Route model | `app/src/Routes.lex.tex` | The table as UOC's own Prism app, written by `uoc model`. Its theorems prove the table total and every pair of routes refused as ambiguous. |
-| Python router | `src/uoc/routes.py` | The same router in Python. `tests/test_routes.py` holds it to the model byte for byte. |
-| Lift | `src/uoc/lift.py` | clang's AST to LexLean: integers of 8 to 64 bits, locals, `if`/`else`, calls of lifted functions. |
+| Route model | `app/src/Routes.lex.tex` | The table as UORC's own Prism app, written by `uorc model`. Its theorems prove the table total and every pair of routes refused as ambiguous. |
+| Python router | `src/uorc/routes.py` | The same router in Python. `tests/test_routes.py` holds it to the model byte for byte. |
+| Lift | `src/uorc/lift.py` | clang's AST to LexLean: integers of 8 to 64 bits, locals, `if`/`else`, calls of lifted functions. |
 | Runtime model | `app/src/CInt.lex.tex` | A C integer of N bits as its two's complement pattern, a Nat below 2^N: wrapping arithmetic, signed order, truncating division, arithmetic right shift, sign extension, bitwise operators (`UC-10`). |
 | Register | `frontier.toml` | Every function by the BLAKE3 kappa of its question: lifted, residue, foreign or effect, with ranked constructs. |
 | First lift | `fixtures/`, `app/src/Lifted.lex.tex` | Plain C written for this repository, and its lift (`UC-09`). `tests/test_lift.py` holds the committed model and register to a fresh generation byte for byte. |
