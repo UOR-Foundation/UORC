@@ -1,4 +1,11 @@
+<picture>
+  <source srcset="assets/readme-banner.webp" type="image/webp">
+  <img src="assets/readme-banner.png" alt="UORC: C to LexLean, with the UOR Foundation prism emblem and spectrum.">
+</picture>
+
 # UORC
+
+C code can hide behavior in implicit conversions and target-specific semantics. UORC records supported interpretations and refusals.
 
 Understand what your C code does, and what has actually been checked.
 
@@ -19,7 +26,21 @@ reads a C project and turns it into a source-linked
 > first. That is differential evidence that Lean's kernel checks, not a proof
 > for every input.
 
+[Try it](#try-it) · [What it reads, and why the source](#what-it-reads-and-why-the-source) · [What it contains](#what-it-contains) · [The lift](#the-lift) · [What it does not do yet](#what-it-does-not-do-yet) · [Licence](#licence)
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-718096)](LICENSE-MIT) [![Verification scope](https://img.shields.io/badge/evidence-verification-718096)](VERIFICATION.md)
+
 ## Try it
+
+From a source checkout, first exercise the route-only path (Python 3.11 or later, POSIX shell):
+
+```sh
+printf 'function-body' | PYTHONPATH=src python -m uorc route
+```
+
+Expected first line: `route UC-R14`. Observed on Python 3.12; all 3 route parity tests passed. Clang was unavailable, so compiled lift and kernel qualification remain NOT_RUN.
+
+The following full workflow is source-checkout guidance, not a published-package or proof receipt:
 
 ```sh
 python -m pip install -e .            # Python 3.11 or later; no dependencies
