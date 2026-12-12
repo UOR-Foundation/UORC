@@ -19,6 +19,15 @@ from __future__ import annotations
 import re
 
 NONE = "(ctor Option.none [Ran])"
+TRAPPED = "(ctor Option.some [Ran] (ctor Ran.trapped))"
+IMPORTS = "(Map UInt64 (Fn ((Map UInt64 UInt8)) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Option Ran)))))))))"
+BOUNDARIES = {}   # definition name -> [(symbol, argument count, variadic)]: the calls it makes, each answered by the imports map
+
+
+def import_id(symbol):
+    """The key of a callee in the imports map: the first 8 bytes of sha256(symbol), little-endian, as the other lane keys it."""
+    import hashlib
+    return int.from_bytes(hashlib.sha256(symbol.encode()).digest()[:8], "little")
 WORD = "(ctor Option.none [UInt64])"
 LIMIT = 400_000   # characters of one function's body; an if that does not return doubles what follows it
 
@@ -64,6 +73,9 @@ def render(wrappers, body, none):
             body = f"(match {w[2]} | Option.none => {none} | Option.some {w[1]} => {body})"
         elif w[0] == "memory":
             body = f"(match {w[2]} | Option.none => {none} | Option.some {w[1]} => {body})"
+        elif w[0] == "call":
+            _, ran, memory, whole, term = w
+            body = f"(match {term} | Option.none => {none} | Option.some {ran} => (match {ran} | Ran.trapped => {TRAPPED} | Ran.returned {memory} {whole} => {body}))"
         else:
             body = f"(if {w[1]} then {body} else {none})"
     return body
@@ -158,8 +170,8 @@ class Layouts:
 class Context:
     """One run of straight-line evaluation: the wrappers opened so far and the memory in force."""
 
-    def __init__(self, fn, env, memory):
-        self.fn, self.env, self.memory, self.wrappers = fn, env, memory, []
+    def __init__(self, fn, env, memory, calls=True):
+        self.fn, self.env, self.memory, self.wrappers, self.calls = fn, env, memory, [], calls
 
     def let(self, term):
         if re.fullmatch(r"[A-Za-z_]\w*|\(\d+ : UInt64\)", term):
@@ -183,7 +195,7 @@ class Function:
         self.parms = [n for n in node.get("inner", []) if n.get("kind") == "ParmVarDecl"]
         self.body = next(n for n in node["inner"] if n.get("kind") == "CompoundStmt")
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
-        self.size = 0
+        self.size, self.boundaries = 0, set()
 
     def fresh(self, stem):
         self.count += 1
@@ -249,7 +261,7 @@ class Function:
             c, _ = self.expr(e["inner"][0], cx)
             return self.choose(self.zero(c), lambda s: self.expr(e["inner"][2], s)[0], lambda s: self.expr(e["inner"][1], s)[0], cx), t
         if kind == "CallExpr":
-            raise Refuse("call", "a call inside an expression")
+            return self.call(e, t, cx)
         if kind == "UnaryExprOrTypeTraitExpr" and e.get("name") == "sizeof":
             of = e.get("argType") or (e["inner"][0]["type"] if e.get("inner") else None)
             if of is None:
@@ -262,12 +274,40 @@ class Function:
 
     def choose(self, is_zero, when_zero, otherwise, cx):
         """A value picked by a condition; a branch that reads memory or divides is evaluated only when taken."""
-        a, b = Context(self, cx.env, cx.memory), Context(self, cx.env, cx.memory)
+        a, b = Context(self, cx.env, cx.memory, calls=False), Context(self, cx.env, cx.memory, calls=False)
         x, y = when_zero(a), otherwise(b)
         if not a.wrappers and not b.wrappers:
             return cx.let(f"(if {is_zero} then {x} else {y})")
         some = "(ctor Option.some [UInt64] %s)"
         return cx.some(f"(if {is_zero} then {render(a.wrappers, some % x, WORD)} else {render(b.wrappers, some % y, WORD)})")
+
+    def call(self, e, t, cx):
+        """A direct call, answered by the imports map: the callee's own lift, or a recorded answer. Never inlined."""
+        f = e["inner"][0]
+        while f.get("kind") in ("ImplicitCastExpr", "ParenExpr"):
+            f = f["inner"][0]
+        if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
+            raise Refuse("call through a pointer")
+        name = f["referencedDecl"]["name"]
+        if name.startswith("__builtin_"):
+            raise Refuse("compiler builtin: " + name)
+        if not cx.calls:
+            raise Refuse("call", "a call inside a condition, whose memory would differ by the branch taken")
+        if len(e["inner"]) - 1 > 6:
+            raise Refuse("more than six arguments")
+        terms = []
+        for a in e["inner"][1:]:
+            term, ta = self.expr(a, cx)
+            if ta.kind not in ("int", "ptr"):
+                raise Refuse("struct or union value", "as an argument")
+            terms.append(cx.let(term))
+        variadic = "..." in f["type"]["qualType"]
+        self.boundaries.add((name, len(terms), variadic))
+        ran, memory, whole = self.fresh("ran"), self.fresh("m"), self.fresh("u")
+        padded = terms + [lit(0)] * (6 - len(terms))
+        cx.wrappers.append(("call", ran, memory, whole, f"(kImport imports {lit(import_id(name))} {cx.memory} {' '.join(padded)})"))
+        cx.memory = memory
+        return (lit(0) if t.kind == "void" else cx.let(cut(whole, t.bits))), t   # the register comes back whole; a narrower result is its low bits
 
     def cast(self, e, t, cx):
         how, inner = e.get("castKind"), e["inner"][0]
@@ -475,8 +515,6 @@ class Function:
             if step is None:
                 raise Refuse("pointer arithmetic on a function pointer")
             return self.write(where, cut(f"({'kAdd' if e['opcode'] == '++' else 'kSub'} {old} {step})", t.bits), cx)
-        if kind == "CallExpr":
-            raise Refuse("call", "a call as a statement")
         self.expr(e, cx)
 
     def done(self, memory, value):
@@ -597,7 +635,9 @@ def emit(unit, node, index=0):
     name = f"k_{symbol(node['name'])}_u{index}"
     registers = "".join(f", r{i} : UInt64" for i in range(len(fn.parms)))
     callbacks = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
-    text = (f"definition{{\n  name: {name},\n  parameters: [memory : (Map UInt64 UInt8), callbacks : {callbacks}, fuel : Nat{registers}],\n"
+    BOUNDARIES[name] = sorted(fn.boundaries)
+    imports = f", imports : {IMPORTS}" if fn.boundaries else ""
+    text = (f"definition{{\n  name: {name},\n  parameters: [memory : (Map UInt64 UInt8), callbacks : {callbacks}{imports}, fuel : Nat{registers}],\n"
             f"  result: (Option Ran),\n  body: {body},\n  axioms: [Quot.sound, propext]\n}}\n")
     return name, text, [fn.result.bits] + [cx.env[p["id"]][1].bits for p in fn.parms]
 
@@ -609,7 +649,8 @@ def record(unit, node, name, text, widths, index=0):
             "pointers": [at for at, p in enumerate(parms) if unit.type(p["type"]).kind == "ptr"],
             "returns": widths[0], "widths": widths[1:], "internal": node.get("storageClass") == "static",
             "indirect": False, "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": 0,
-            "notes": [], "calls": [], "boundaries": [], "templates": [], "emitter": "uorc"}
+            "notes": [], "calls": [], "boundaries": [list(b) for b in BOUNDARIES.get(name, [])], "imports": bool(BOUNDARIES.get(name)),
+            "templates": [], "emitter": "uorc"}
 
 
 def walk(node):
@@ -651,6 +692,7 @@ def load(compiler, flags, source, cwd, headers=False):
     cwd = cwd or os.getcwd()
     types = signatures.Types(signatures.data_model(compiler, flags, cwd))
     places, unnamed, records, enums, constants, functions, declared, defined = signatures.Places(), {}, {}, {}, {}, [], set(), set()
+    decls = {}
     main = signatures.relative(source, cwd)
     for node, raw in signatures.top_level(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", source], cwd):
         places.see(node, raw)
@@ -668,6 +710,8 @@ def load(compiler, flags, source, cwd, headers=False):
         elif kind == "EnumDecl":
             enums_of(node, enums, constants)
         elif kind == "FunctionDecl" and not node.get("isImplicit"):
+            if signatures.relative(node["_file"], cwd) == main or node["name"] not in decls:
+                decls[node["name"]] = node
             if not any(c.get("kind") == "CompoundStmt" for c in node.get("inner", [])):
                 if signatures.relative(node["_file"], cwd) == main:
                     declared.add(node["name"])
@@ -677,5 +721,6 @@ def load(compiler, flags, source, cwd, headers=False):
                 functions.append(node)
     text = signatures.run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts-complete", source], cwd)
     unit = Unit(types, signatures.layouts(text, types, unnamed), enums, constants)
+    unit.decls = decls   # each function's declaration as the file sees it: what a recorder of calls needs to stand in for it
     unit.absent = declared - defined   # declared in the file itself and given no body anywhere in the unit
     return unit, functions

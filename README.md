@@ -175,7 +175,10 @@ UORC_MODELLED=FOLDER python -m uorc agree FILE.c
 - What C leaves undefined is no claim, never a guess: a byte the map does not hold, a zero divisor,
   a shift by the width or more.
 - It reads integers, pointers, members, subscripts, enums with a name, `if`, and void results. It
-  refuses loops, switch, calls, globals, bit-fields, struct values and locals whose address is taken.
+  refuses loops, switch, globals, bit-fields, struct values and locals whose address is taken.
+- A direct call is a boundary, answered by the imports map (`kImport`, keyed as the other lane keys it):
+  the callee's own lift, or a recorded answer. A call inside a condition is refused, since the memory
+  after it would depend on the branch taken.
 
 `agree` compiles the original with clang, runs it on arenas of known bytes, and compares the model's
 result and every arena byte, call by call: agree, differ, or no claim. The model is run by the small
@@ -187,6 +190,11 @@ tests are skipped.
 function for its `workspace.py`, and each sampled call as a line for its compiled driver, so the same
 calls can be judged by compiled Lean and not only by the evaluator.
 
-On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. This is
+For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
+callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
+from those records, as the other lane's driver answers them.
+
+On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ; swapped arguments, a stale
+memory after a call and a trapped callee taken as returning are each seen as differ. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

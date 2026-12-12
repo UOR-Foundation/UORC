@@ -34,6 +34,100 @@ def tools():
     return module, pathlib.Path(folder) / "prelude.lex"
 
 
+def prelude_text(prelude):
+    """The prelude, and kImport beside it when that file is there: what a model with calls needs."""
+    imports = prelude.parent / "imports.lex"
+    return prelude.read_text(encoding="utf-8") + ("\n" + imports.read_text(encoding="utf-8") if imports.exists() else "")
+
+
+class Imp:
+    """One call the original made across a boundary, as the recorder printed it: imp:SYMBOL:real:a0,..,a5:writes:ret."""
+
+    def __init__(self, word):
+        _, self.sym, self.kind, args, writes, ret = word.split(":")
+        self.word, self.args, self.ret = word, [int(a, 16) for a in args.split(",")], int(ret, 16)
+        self.outside = writes == "outside"
+        self.writes = []
+        for part in ([] if self.outside or not writes else writes.split(",")):
+            place, data = part.split("=")
+            w, offset = place.split("+")
+            self.writes.append((int(w), int(offset, 16), bytes.fromhex(data)))
+
+
+def imports_for(records, registers, boundaries):
+    """The imports map one call of the model is given: each callee answers what the original's callee did with the same
+    arguments, its writes laid on the memory, or trapped when the original made no such call."""
+    out = {}
+    for sym, count, _ in boundaries:
+        def answer(memory, args, sym=sym, count=count):
+            for r in records:
+                if r.sym == sym and all(r.args[k] == args[k] for k in range(count)):
+                    after = dict(memory)
+                    for w, offset, data in r.writes:
+                        for i, b in enumerate(data):
+                            after[registers[w] + offset + i] = b
+                    return ("Option.some", ("Ran.returned", after, r.ret))
+            return ("Option.some", ("Ran.trapped",))
+        out[modelled.import_id(sym)] = lambda m, answer=answer: lambda a: lambda b: lambda c: lambda d: lambda e: lambda f: answer(m, [a, b, c, d, e, f])
+    return out
+
+
+def recorders(unit, functions, emitted, source):
+    """The source with each call an emitted function makes renamed to a recorder, and the recorders' C.
+    Returns (source, recorders text, names of functions whose calls could not be recorded, with why)."""
+    edits, wanted, cannot = [], {}, {}
+    for node in functions:
+        if node["name"] not in emitted:
+            continue
+        for n in modelled.walk(node):
+            if n["kind"] != "CallExpr":
+                continue
+            f = n["inner"][0]
+            while f.get("kind") in ("ImplicitCastExpr", "ParenExpr"):
+                f = f["inner"][0]
+            if f.get("kind") != "DeclRefExpr" or f["referencedDecl"]["kind"] != "FunctionDecl":
+                continue
+            name, begin = f["referencedDecl"]["name"], f["range"]["begin"]
+            decl = unit.decls.get(name)
+            why = ("a call written inside a macro" if "spellingLoc" in begin or "offset" not in begin else
+                   "a callee the file does not declare" if decl is None else
+                   "a callee with no prototype or with variadic arguments" if decl.get("variadic") or "(" not in decl["type"]["qualType"]
+                   or (decl["type"]["qualType"].endswith("()") and not any(c.get("kind") == "ParmVarDecl" for c in decl.get("inner", []))) else None)
+            if why:
+                cannot[node["name"]] = why
+                continue
+            edits.append((begin["offset"], begin["tokLen"], f"uorc_rec_{name}".encode()))
+            wanted[name] = decl
+            edits.append((node["range"]["begin"]["offset"], 0, f"static __typeof__({name}) uorc_rec_{name};\n".encode()))
+    for at, length, text in sorted(set(edits), key=lambda e: (-e[0], -e[1])):
+        source = source[:at] + text + source[at + length:]
+    parts = []
+    for name, decl in sorted(wanted.items()):
+        parms = [c for c in decl.get("inner", []) if c.get("kind") == "ParmVarDecl"]
+        result = unit.types.result(decl["type"]["qualType"])
+        rt = unit.type(result["c_type"])
+        formals = ", ".join(f"{p['type']['qualType']} a{i}" for i, p in enumerate(parms)) or "void"
+        actuals = ", ".join(f"a{i}" for i in range(len(parms)))
+        shown = ",".join("%llx" for _ in range(6))
+        values = ", ".join(f"(unsigned long long)({lift.UNSIGNED[unit.type(p['type']).bits]})a{i}" for i, p in enumerate(parms))
+        values = ", ".join(filter(None, [values] + ["0ULL"] * (6 - len(parms))))
+        keep = "" if rt.kind == "void" else f"{result['c_type']} r = "
+        back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
+        parts.append(f"""static {result['c_type']} uorc_rec_{name}({formals})
+{{
+	unsigned char was[{SLOTS * ARENA}];
+	for (int i = 0; i < {SLOTS * ARENA}; i++) was[i] = uorc_arena[0][i];
+	{keep}{name}({actuals});
+	printf("imp:{name}:real:{shown}:", {values});
+	uorc_writes(was);
+	printf(":%llx ", {back});
+	return{'' if rt.kind == 'void' else ' r'};
+}}
+""")
+    return source, "".join(parts), cannot
+
+
+
 def fill(seed):
     """The bytes every arena holds before call number seed: the same rule in C and here."""
     x, out = (seed * 2654435761 + 12345) & 0xFFFFFFFF, []
@@ -56,20 +150,21 @@ def samples(name, widths, pointers, n):
     return out
 
 
-def originals(source: bytes, plans, absent=()):
+def originals(source: bytes, plans, absent=(), recorded=""):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)])."""
     lines = []
     for seed, (node, bits, args) in enumerate(plans):
-        slot, actual = 0, []
-        for c_type, value in args:
+        slot, actual, mapping = 0, [], []
+        for at, (c_type, value) in enumerate(args):
             if value is None:
                 actual.append(f"({c_type})uorc_arena[{slot}]")
+                mapping.append(f"uorc_slot_reg[{slot}] = {at};")
                 slot += 1
             else:
                 actual.append(f"({c_type}){value}ULL")
         call = f"uorc_f_{node['name']}({', '.join(actual)})"   # through a volatile pointer: the compiled body runs, nothing is folded
         result = f"uorc_r = (unsigned long long)({lift.UNSIGNED[bits]})({call});" if bits else f"{call}; uorc_r = 0;"
-        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {result} uorc_show(); }}")
+        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {' '.join(mapping)} {result} uorc_show(); }}")
     stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - {"printf", "fflush", "fork", "waitpid", "_exit", "main"}))
     opaque = "".join(f"static __typeof__({n}) *volatile uorc_f_{n} = {n};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
@@ -82,6 +177,19 @@ void _exit(int);
 {lift.MODEL_ASSERT}
 static unsigned char uorc_arena[{SLOTS}][{ARENA}] __attribute__((aligned(16)));
 static unsigned long long uorc_r;
+static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}};
+static void uorc_writes(const unsigned char *was)
+{{
+	int first = 1;
+	for (int i = 0; i < {SLOTS * ARENA}; ) {{
+		if (uorc_arena[0][i] == was[i]) {{ i++; continue; }}
+		int slot = i / {ARENA};
+		if (uorc_slot_reg[slot] < 0) {{ printf("%soutside", first ? "" : ","); return; }}
+		printf("%s%d+%x=", first ? "" : ",", uorc_slot_reg[slot], i % {ARENA});
+		first = 0;
+		while (i < (slot + 1) * {ARENA} && uorc_arena[0][i] != was[i]) printf("%02x", uorc_arena[0][i++]);
+	}}
+}}
 static void uorc_fill(unsigned seed)
 {{
 	unsigned x = seed * 2654435761u + 12345u;
@@ -105,6 +213,7 @@ static int uorc_child(void)
 	if (status != 0) {{ printf("stopped:%d\\n", status & 127); fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
+{recorded}
 int main(void)
 {{
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
@@ -116,23 +225,35 @@ int main(void)
             break   # WSL itself did not start: ask again
         import time
         time.sleep(3)
-    rows = [ln.split() for ln in r.stdout.decode().splitlines()]
-    if r.returncode != 0 or len(rows) != len(plans) or any(len(row) not in (1, 3) for row in rows):
+    out = []
+    for ln in r.stdout.decode().splitlines():
+        words = ln.split()
+        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith("imp:")]
+        if len(rest) == 1 and rest[0].startswith("stopped:"):
+            out.append((int(rest[0].split(":")[1]), []))   # the call ended the process: what it recorded before is lost with it
+        elif len(rest) == 3:
+            out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2])), imps))
+        else:
+            return None
+    if r.returncode != 0 or len(out) != len(plans):
         return None
-    return [int(row[0].split(":")[1]) if len(row) == 1 else (int(row[0]), int(row[1]), bytes.fromhex(row[2])) for row in rows]
+    return out
 
 
-def judge(machine, name, registers, base, before, result, after):
-    """agree, differ or no claim for one call."""
+def judge(machine, name, registers, base, before, result, after, signal=None, records=()):
+    """agree, differ or no claim for one call, as the other lane's driver judges it."""
+    if any(r.outside for r in records):
+        return "no claim"   # a callee wrote where the recording keeps no window
     memory = {base + i: b for i, b in enumerate(before)}
-    answer = machine.call(name, [memory, {}, FUEL] + registers)
+    boundaries = modelled.BOUNDARIES.get(name)
+    answer = machine.call(name, [memory, {}] + ([imports_for(records, registers, boundaries)] if boundaries else []) + [FUEL] + registers)
     if answer[0] == "Option.none":
         return "no claim"
     ran = answer[1]
+    if after is None:   # the original stopped; an illegal instruction is a trap the model must also reach
+        return "agree" if signal == 4 and ran[0] == "Ran.trapped" else "differ"
     if ran[0] != "Ran.returned":
         return "differ"
-    if after is None:
-        return "differ"   # the model claims an answer for a call that stopped the original
     then, value = ran[1], ran[2]
     same = value == result and len(then) == len(after) and all(then.get(base + i) == b for i, b in enumerate(after))
     return "agree" if same else "differ"
@@ -163,24 +284,31 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
         for args in samples(node["name"], widths[1:], pointers, vectors):
             plans.append((node, widths[0], [(p["type"]["qualType"], a) for p, a in zip(parms, args)]))
             owners.append((row, name))
-    source = (pathlib.Path(cwd) / source_path).read_bytes()
-    answers = originals(source, plans, unit.absent)   # a function the file only declares gets a body that traps, so the file links
+    source, recorded, cannot = recorders(unit, functions, {r["name"] for r in rows if r["verdict"] == "emitted"},
+                                         (pathlib.Path(cwd) / source_path).read_bytes())
+    for row in rows:
+        if row["name"] in cannot:
+            row["cause"] = "calls not recorded: " + cannot[row["name"]]
+    kept = [(plan, owner) for plan, owner in zip(plans, owners) if plan[0]["name"] not in cannot]
+    plans, owners = [p for p, _ in kept], [o for _, o in kept]
+    answers = originals(source, plans, unit.absent, recorded)   # a function the file only declares gets a body that traps, so the file links
     if answers is None:
         raise RuntimeError("the compiled original did not finish the planned calls")
-    machine = evaluate.Machine(evaluate.read_definitions(prelude.read_text(encoding="utf-8") + "\n" + "\n".join(texts)))
+    machine = evaluate.Machine(evaluate.read_definitions(prelude_text(prelude) + "\n" + "\n".join(texts)))
     import sys
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 200000))
-    base = next((a[1] for a in answers if isinstance(a, tuple)), 0)
+    base = next((a[0][1] for a in answers if isinstance(a[0], tuple)), 0)
     lines = {}
-    for seed, ((node, bits, args), (row, name), answer) in enumerate(zip(plans, owners, answers)):
-        result, _, after = answer if isinstance(answer, tuple) else (None, None, None)   # a signal: the original trapped, so only "no claim" is right
+    for seed, ((node, bits, args), (row, name), (answer, records)) in enumerate(zip(plans, owners, answers)):
+        result, _, after = answer if isinstance(answer, tuple) else (None, None, None)   # a signal: the original trapped
         slot, registers = 0, []
         for _, value in args:
             registers.append(base + ARENA * slot if value is None else value)
             slot += value is None
         before = fill(seed)
-        row[judge(machine, name, registers, base, before, result, after).replace(" ", "_")] += 1
-        lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer))
+        signal = None if isinstance(answer, tuple) else answer
+        row[judge(machine, name, registers, base, before, result, after, signal, records).replace(" ", "_")] += 1
+        lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer, records))
     if calls:
         folder = pathlib.Path(calls)
         folder.mkdir(parents=True, exist_ok=True)
@@ -189,7 +317,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None):
     return rows
 
 
-def calls_line(registers, pointers, base, before, result, after, answer):
+def calls_line(registers, pointers, base, before, result, after, answer, records=()):
     """One call in the form the other lane's driver reads (the header of its Driver.lean):
     `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's arena, before>after."""
     regs = (registers + [0] * 6)[:6]
@@ -200,4 +328,5 @@ def calls_line(registers, pointers, base, before, result, after, answer):
             start = registers[at] - base
             was = bytes(before[start:start + ARENA]).hex()
             windows.append(was + ">" + (was if after is None else after[start:start + ARENA].hex()))
-    return " ".join(["0"] + [format(r, "x") for r in regs[:3]] + [trap or format(result, "x"), "0", ",".join(format(r, "x") for r in regs)] + windows)
+    return " ".join(["0"] + [format(r, "x") for r in regs[:3]] + [trap or format(result, "x"), "0", ",".join(format(r, "x") for r in regs)] + windows
+                    + [r.word for r in records])

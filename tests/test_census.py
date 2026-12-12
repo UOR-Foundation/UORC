@@ -52,10 +52,10 @@ class Register(unittest.TestCase):
 
     def test_the_second_emitter_is_counted_with_the_first_thing_that_stops_it(self):
         total = next(r for r in self.rows if r["row"] == "total")
-        self.assertEqual(total["modelled"], 3)   # load, divide and shift_by: memory, and what C leaves undefined as no claim
-        self.assertEqual((self.fn["load"]["modelled"], self.fn["sum_to"]["modelled_stop"], self.fn["report"]["modelled_stop"]), (True, "loop", "call"))
+        self.assertEqual(total["modelled"], 5)   # load, divide, shift_by, and report and twice_sum, whose calls are boundaries
+        self.assertEqual((self.fn["load"]["modelled"], self.fn["sum_to"]["modelled_stop"], self.fn["report"]["modelled"]), (True, "loop", True))
         stops = {r["cause"]: r["functions"] for r in self.rows if r["row"] == "modelled_stop"}
-        self.assertEqual(stops, {"call": 2, "float": 1, "global variable": 1, "loop": 1, "struct or union value": 1, "switch": 1})
+        self.assertEqual(stops, {"float": 1, "global variable": 1, "loop": 1, "struct or union value": 1, "switch": 1})
 
     def test_what_the_translator_admits_here_is_what_the_lift_lifts(self):
         code, rows = run("--root", str(ROOT), "fixtures/arith.c")
