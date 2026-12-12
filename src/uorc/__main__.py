@@ -9,10 +9,13 @@
                                    lift nothing and keep no model text: per function, every cause that stops the lift,
                                    then the ranked queue of causes (functions touched, functions stopped by it alone)
   python -m uorc queue DIR...       the ranked queue over the *.register.jsonl files of earlier runs
-  python -m uorc modelled FILE.c    write each function of FILE.c as a definition over the shared model of memory
+  python -m uorc modelled FILE.c [--records FILE]
+                                   write each function of FILE.c as a definition over the shared model of memory
                                    (values as UInt64, memory as a map of bytes); the prelude it names is not included
-  python -m uorc agree FILE.c       run each such definition against the original compiled by clang, on sampled calls,
-                                   comparing the result and every byte of memory; needs UORC_MODELLED (see agree.py)
+  python -m uorc agree FILE.c [--calls DIR]
+                                   run each such definition against the original compiled by clang, on sampled calls,
+                                   comparing the result and every byte of memory; needs UORC_MODELLED (see agree.py).
+                                   --records and --calls write what the other lane's workspace.py and compiled driver read
   python -m uorc model              write UORC's own model in app/src from model/routes.toml and the C under fixtures/
 """
 from __future__ import annotations
@@ -91,19 +94,24 @@ def main(argv):
         if code == 64:
             print(__doc__, file=sys.stderr)
         return code
-    if cmd == "modelled" and len(argv) == 2:
+    if cmd == "modelled" and (len(argv) == 2 or (len(argv) == 4 and argv[2] == "--records")):
+        import json
         unit, functions = modelled.load("clang", list(lift.DIALECT), argv[1].replace("\\", "/"), None)
-        emitted = 0
+        emitted, records = 0, []
         for index, node in enumerate(functions):
             try:
-                sys.stdout.write(modelled.emit(unit, node)[1] + "\n")
+                name, text, widths = modelled.emit(unit, node)
+                sys.stdout.write(text + "\n")
+                records.append(modelled.record(unit, node, name, text, widths))
                 emitted += 1
             except modelled.Refuse as r:
                 print(f"refused {node['name']}: {r}", file=sys.stderr)
+        if len(argv) == 4:
+            write(argv[3], json.dumps({"lifted": records}, indent=1, sort_keys=True) + "\n")
         print(f"{emitted} of {len(functions)} functions emitted", file=sys.stderr)
         return 0
-    if cmd == "agree" and len(argv) == 2:
-        rows = agree.check(argv[1].replace("\\", "/"), ".")
+    if cmd == "agree" and (len(argv) == 2 or (len(argv) == 4 and argv[2] == "--calls")):
+        rows = agree.check(argv[1].replace("\\", "/"), ".", calls=argv[3] if len(argv) == 4 else None)
         for r in rows:
             print(f"{r['name']}: " + (f"agree {r['agree']}, differ {r['differ']}, no claim {r['no_claim']}" if r["verdict"] == "emitted" else f"refused, {r['cause']}"))
         differ = sum(r["differ"] for r in rows)

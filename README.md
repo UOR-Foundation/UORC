@@ -183,6 +183,10 @@ evaluator kept beside that prelude, which is not LexLean and proves nothing. Nei
 into this repository; `UORC_MODELLED` names the folder holding them, and without it the agreement
 tests are skipped.
 
+`modelled --records FILE` and `agree --calls DIR` also write what the other lane's own tools read: a record per
+function for its `workspace.py`, and each sampled call as a line for its compiled driver, so the same
+calls can be judged by compiled Lean and not only by the evaluator.
+
 On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. This is
 not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
 `lexlean check`.

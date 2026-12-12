@@ -602,6 +602,16 @@ def emit(unit, node, index=0):
     return name, text, [fn.result.bits] + [cx.env[p["id"]][1].bits for p in fn.parms]
 
 
+def record(unit, node, name, text, widths, index=0):
+    """What the other lane's workspace.py reads about a lifted function, beside its text."""
+    parms = [p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"]
+    return {"symbol": node["name"], "name": name, "unit": index, "arguments": len(parms),
+            "pointers": [at for at, p in enumerate(parms) if unit.type(p["type"]).kind == "ptr"],
+            "returns": widths[0], "widths": widths[1:], "internal": node.get("storageClass") == "static",
+            "indirect": False, "helpers": sorted(set(re.findall(r"\((k[A-Z]\w*) ", text))), "blocks": 1, "loops": 0,
+            "notes": [], "calls": [], "boundaries": [], "templates": [], "emitter": "uorc"}
+
+
 def walk(node):
     if node.get("kind"):
         yield node

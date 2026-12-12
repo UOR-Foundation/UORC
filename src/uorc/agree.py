@@ -67,13 +67,14 @@ def originals(source: bytes, plans, absent=()):
                 slot += 1
             else:
                 actual.append(f"({c_type}){value}ULL")
-        call = f"{node['name']}({', '.join(actual)})"
+        call = f"uorc_f_{node['name']}({', '.join(actual)})"   # through a volatile pointer: the compiled body runs, nothing is folded
         result = f"uorc_r = (unsigned long long)({lift.UNSIGNED[bits]})({call});" if bits else f"{call}; uorc_r = 0;"
         lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}); {result} uorc_show(); }}")
     stubs = "".join(f'__asm__(".weak {n}\\n{n}: ud2");\n' for n in sorted(set(absent) - {"printf", "fflush", "fork", "waitpid", "_exit", "main"}))
+    opaque = "".join(f"static __typeof__({n}) *volatile uorc_f_{n} = {n};\n" for n in sorted({node["name"] for node, _, _ in plans}))
     driver = f"""
 #undef main
-{stubs}int printf(const char *, ...);
+{stubs}{opaque}int printf(const char *, ...);
 int fflush(void *);
 int fork(void);
 int waitpid(int, int *, int);
@@ -101,7 +102,7 @@ static int uorc_child(void)
 	pid = fork();
 	if (pid == 0) return 1;
 	waitpid(pid, &status, 0);
-	if (status != 0) {{ printf("stopped\\n"); fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
+	if (status != 0) {{ printf("stopped:%d\\n", status & 127); fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
 int main(void)
@@ -118,7 +119,7 @@ int main(void)
     rows = [ln.split() for ln in r.stdout.decode().splitlines()]
     if r.returncode != 0 or len(rows) != len(plans) or any(len(row) not in (1, 3) for row in rows):
         return None
-    return [None if len(row) == 1 else (int(row[0]), int(row[1]), bytes.fromhex(row[2])) for row in rows]
+    return [int(row[0].split(":")[1]) if len(row) == 1 else (int(row[0]), int(row[1]), bytes.fromhex(row[2])) for row in rows]
 
 
 def judge(machine, name, registers, base, before, result, after):
@@ -137,9 +138,10 @@ def judge(machine, name, registers, base, before, result, after):
     return "agree" if same else "differ"
 
 
-def check(source_path, cwd, vectors=24, change=None):
+def check(source_path, cwd, vectors=24, change=None, calls=None):
     """Per function of one C file: emitted or refused, and the calls that agree, differ or make no claim.
-    change, when given, rewrites the emitted text first: a planted defect, to show that a differ is seen."""
+    change, when given, rewrites the emitted text first: a planted defect, to show that a differ is seen.
+    calls, when given, is a folder that gets SYMBOL.calls per emitted function, for the other lane's compiled driver."""
     kit = tools()
     if kit is None:
         raise RuntimeError("UORC_MODELLED does not name a folder holding evaluate.py and prelude.lex")
@@ -168,12 +170,34 @@ def check(source_path, cwd, vectors=24, change=None):
     machine = evaluate.Machine(evaluate.read_definitions(prelude.read_text(encoding="utf-8") + "\n" + "\n".join(texts)))
     import sys
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 200000))
-    base = next((a[1] for a in answers if a), 0)
+    base = next((a[1] for a in answers if isinstance(a, tuple)), 0)
+    lines = {}
     for seed, ((node, bits, args), (row, name), answer) in enumerate(zip(plans, owners, answers)):
-        result, _, after = answer or (None, None, None)   # None: the original trapped, so only "no claim" is right
+        result, _, after = answer if isinstance(answer, tuple) else (None, None, None)   # a signal: the original trapped, so only "no claim" is right
         slot, registers = 0, []
         for _, value in args:
             registers.append(base + ARENA * slot if value is None else value)
             slot += value is None
-        row[judge(machine, name, registers, base, fill(seed), result, after).replace(" ", "_")] += 1
+        before = fill(seed)
+        row[judge(machine, name, registers, base, before, result, after).replace(" ", "_")] += 1
+        lines.setdefault(node["name"], []).append(calls_line(registers, [v is None for _, v in args], base, before, result, after, answer))
+    if calls:
+        folder = pathlib.Path(calls)
+        folder.mkdir(parents=True, exist_ok=True)
+        for symbol, mine in lines.items():
+            (folder / f"{symbol}.calls").write_bytes(("\n".join(mine) + "\n").encode())
     return rows
+
+
+def calls_line(registers, pointers, base, before, result, after, answer):
+    """One call in the form the other lane's driver reads (the header of its Driver.lean):
+    `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's arena, before>after."""
+    regs = (registers + [0] * 6)[:6]
+    trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill"}.get(answer, "trap:segv") if after is None else None
+    windows = []
+    for at, is_pointer in enumerate(pointers):
+        if is_pointer:
+            start = registers[at] - base
+            was = bytes(before[start:start + ARENA]).hex()
+            windows.append(was + ">" + (was if after is None else after[start:start + ARENA].hex()))
+    return " ".join(["0"] + [format(r, "x") for r in regs[:3]] + [trap or format(result, "x"), "0", ",".join(format(r, "x") for r in regs)] + windows)

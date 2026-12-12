@@ -48,6 +48,14 @@ class Emit(unittest.TestCase):
     def test_a_branch_that_reads_memory_is_evaluated_only_when_taken(self):
         self.assertIn("(if (prim equal r0 (0 : UInt64) : Bool) then (ctor Option.some [UInt64] ", self.text("null_safe"))
 
+    def test_the_record_the_other_lanes_workspace_reads(self):
+        node = self.nodes["store_at"]
+        name, text, widths = modelled.emit(self.unit, node)
+        r = modelled.record(self.unit, node, name, text, widths)
+        self.assertEqual((r["symbol"], r["name"], r["arguments"], r["pointers"], r["returns"], r["widths"], r["internal"]),
+                         ("store_at", "k_store_at_u0", 3, [0], 0, [64, 32, 32], False))
+        self.assertIn("kStore4", r["helpers"])
+
     def test_refusals_carry_the_registers_words(self):
         unit, functions = modelled.load("clang", list(lift.DIALECT), "fixtures/refused.c", str(ROOT))
         causes = {}
@@ -77,6 +85,20 @@ class Agree(unittest.TestCase):
         rows = {r["name"]: r for r in agree.check("tests/c/memory.c", str(ROOT), change=planted)}
         self.assertGreater(rows["read_count"]["differ"], 0)
         self.assertEqual(rows["set_tag"]["differ"], 0)
+
+    def test_calls_files_in_the_form_the_compiled_driver_reads(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            agree.check("tests/c/memory.c", str(ROOT), vectors=4, calls=tmp)
+            words = (pathlib.Path(tmp) / "set_tag.calls").read_text().splitlines()[0].split(" ")
+            self.assertEqual(len(words), 8)                                    # address, three registers, ret, e0, regs, one window
+            regs = [int(r, 16) for r in words[6].split(",")]
+            self.assertEqual((words[0], words[5], len(regs), regs[0] % 16), ("0", "0", 6, 0))
+            before, after = words[7].split(">")
+            self.assertEqual((len(before), len(after)), (128, 128))
+            self.assertEqual((after[:2], after[2:]), (format(regs[1] & 255, "02x"), before[2:]))   # the tag byte, and nothing else, changed
+            agree.check("fixtures/refused.c", str(ROOT), calls=tmp)
+            self.assertIn(" trap:fpe ", (pathlib.Path(tmp) / "divide.calls").read_text())
 
     def test_a_call_that_traps_the_original_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("fixtures/refused.c", str(ROOT))}
