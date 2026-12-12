@@ -68,7 +68,12 @@ def process(compiler, args, cwd, **kw):
 
 def run(compiler, args, cwd):
     cmd, kw = process(compiler, args, cwd)
-    r = subprocess.run(cmd, input=b"", capture_output=True, **kw)
+    for attempt in range(4):
+        r = subprocess.run(cmd, input=b"", capture_output=True, **kw)
+        if r.returncode == 0 or cmd[0] != "wsl" or r.stderr.strip():
+            break   # an answer from the compiler; a WSL that did not start says nothing on stderr, and is asked again
+        import time
+        time.sleep(3)
     if r.returncode != 0:
         raise Refused((r.stderr.decode(errors="replace").strip().splitlines() or ["the compiler refused the file"])[0][:200])
     return r.stdout.decode(errors="replace")

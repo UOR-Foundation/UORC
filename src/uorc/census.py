@@ -20,7 +20,7 @@ import os
 import pathlib
 import sys
 
-from . import lift, signatures
+from . import lift, modelled, signatures
 from .blake3 import blake3_hex
 
 # The node kinds the translator reads. Any other kind in a body is a cause named for the kind.
@@ -151,6 +151,12 @@ def unit(compiler, flags, source, cwd=None, headers=False):
     lift.INT_TYPES.update({name: (bits, signed) for name, (bits, signed) in types.ints.items() if bits <= 64})
     lift.Lifter.boundary = True
     main = signatures.relative(source, cwd)
+    unnamed, records, enums, constants = {}, {}, {}, {}
+    try:   # the layouts the second emitter needs; without them it refuses each struct it meets, and says so
+        found = signatures.layouts(signatures.run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts-complete", source], cwd), types, {})
+    except signatures.Refused:
+        found = {}
+    shared = modelled.Unit(types, modelled.Layouts(found, unnamed), enums, constants)
     try:
         for node, raw in signatures.top_level(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-ast-dump=json", source], cwd):
             places.see(node, raw)
@@ -159,6 +165,13 @@ def unit(compiler, flags, source, cwd=None, headers=False):
                 t = node["type"]
                 under = t.get("desugaredQualType") or t["qualType"]
                 types.typedefs[node["name"]] = lift.TYPEDEFS[node["name"]] = t["qualType"] if under == node["name"] else under
+                owned = next((c.get("ownedTagDecl", {}).get("id") for c in node.get("inner", []) if c.get("ownedTagDecl")), None)
+                if owned in records:
+                    unnamed[records[owned]] = node["name"]
+            elif kind == "RecordDecl" and not node.get("name") and node.get("_file"):
+                records[node["id"]] = (os.path.basename(node["_file"]), node["_line"], node["_col"])
+            elif kind == "EnumDecl":
+                modelled.enums_of(node, enums, constants)
             elif kind == "FunctionDecl" and not node.get("isImplicit") and any(c.get("kind") == "CompoundStmt" for c in node.get("inner", [])):
                 file = signatures.relative(node["_file"], cwd)
                 if file != main and not headers:
@@ -172,17 +185,28 @@ def unit(compiler, flags, source, cwd=None, headers=False):
                         causes = {"translator: " + r.detail}
                     except Exception as e:
                         causes = {f"translator defect: {type(e).__name__}"}
+                try:   # the second emitter, over the shared model of memory: admitted, or the first thing that stops it
+                    modelled.emit(shared, node)
+                    stop = None
+                except modelled.Refuse as r:
+                    stop = r.cause
+                except RecursionError:
+                    stop = "too many paths"
+                except Exception as e:
+                    stop = f"emitter defect: {type(e).__name__}"
                 rows[(node["name"], file)] = {
                     "row": "function", "name": node["name"], "file": file, "unit": main, "line": node["_line"],
                     "kappa": "blake3:" + blake3_hex(lift.question(file, node).encode()),
-                    "verdict": "refused" if causes else "translated", "causes": sorted(causes), "direct_calls": calls}
+                    "verdict": "refused" if causes else "translated", "causes": sorted(causes), "direct_calls": calls,
+                    "modelled": stop is None, "modelled_stop": stop}
     finally:
         lift.Lifter.boundary = False
         lift.INT_TYPES.clear()
         lift.INT_TYPES.update(saved)
     out = sorted(rows.values(), key=lambda r: (r["file"] or "", r["line"] or 0, r["name"]))
     head = {"row": "unit", "source": main, "data_model": model, "functions": len(out),
-            "translated": sum(r["verdict"] == "translated" for r in out), "header_functions_skipped": skipped}
+"translated": sum(r["verdict"] == "translated" for r in out), "modelled": sum(r["modelled"] for r in out),
+            "header_functions_skipped": skipped}
     return [head] + out
 
 
@@ -208,7 +232,7 @@ def family(cause):
 def queue(function_rows):
     """The ranked queue: per family of causes and per cause, the functions it touches and the functions it alone stops; the latter first."""
     seen, any_, alone, total, translated = set(), collections.Counter(), collections.Counter(), 0, 0
-    fam_any, fam_alone = collections.Counter(), collections.Counter()
+    fam_any, fam_alone, stops, modelled_ = collections.Counter(), collections.Counter(), collections.Counter(), 0
     for r in function_rows:
         key = (r["name"], r["file"])
         if key in seen:
@@ -216,6 +240,9 @@ def queue(function_rows):
         seen.add(key)
         total += 1
         translated += r["verdict"] == "translated"
+        modelled_ += bool(r.get("modelled"))
+        if r.get("modelled_stop"):
+            stops[r["modelled_stop"]] += 1
         for c in r["causes"]:
             any_[c] += 1
         if len(r["causes"]) == 1:
@@ -225,7 +252,8 @@ def queue(function_rows):
             fam_any[f] += 1
         if len(families) == 1:
             fam_alone[min(families)] += 1
-    rows = [{"row": "total", "functions": total, "translated": translated, "refused": total - translated}]
+    rows = [{"row": "total", "functions": total, "translated": translated, "refused": total - translated, "modelled": modelled_}]
+    rows += [{"row": "modelled_stop", "cause": c, "functions": n} for c, n in sorted(stops.items(), key=lambda x: (-x[1], x[0]))]
     rows += [{"row": "family", "family": f, "functions": n, "alone": fam_alone[f]}
              for f, n in sorted(fam_any.items(), key=lambda x: (-fam_alone[x[0]], -x[1], x[0]))]
     rows += [{"row": "cause", "cause": c, "functions": n, "alone": alone[c]} for c, n in sorted(any_.items(), key=lambda x: (-alone[x[0]], -x[1], x[0]))]

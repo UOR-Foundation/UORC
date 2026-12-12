@@ -46,9 +46,16 @@ class Register(unittest.TestCase):
 
     def test_rows_carry_no_text_of_the_source_and_a_key_in_store_form(self):
         for r in self.fn.values():
-            self.assertEqual(set(r), {"row", "name", "file", "unit", "line", "kappa", "verdict", "causes", "direct_calls"})
+            self.assertEqual(set(r), {"row", "name", "file", "unit", "line", "kappa", "verdict", "causes", "direct_calls", "modelled", "modelled_stop"})
             self.assertRegex(r["kappa"], r"^blake3:[0-9a-f]{64}$")
             self.assertEqual((r["file"], r["unit"]), ("fixtures/refused.c", "fixtures/refused.c"))
+
+    def test_the_second_emitter_is_counted_with_the_first_thing_that_stops_it(self):
+        total = next(r for r in self.rows if r["row"] == "total")
+        self.assertEqual(total["modelled"], 3)   # load, divide and shift_by: memory, and what C leaves undefined as no claim
+        self.assertEqual((self.fn["load"]["modelled"], self.fn["sum_to"]["modelled_stop"], self.fn["report"]["modelled_stop"]), (True, "loop", "call"))
+        stops = {r["cause"]: r["functions"] for r in self.rows if r["row"] == "modelled_stop"}
+        self.assertEqual(stops, {"call": 2, "float": 1, "global variable": 1, "loop": 1, "struct or union value": 1, "switch": 1})
 
     def test_what_the_translator_admits_here_is_what_the_lift_lifts(self):
         code, rows = run("--root", str(ROOT), "fixtures/arith.c")

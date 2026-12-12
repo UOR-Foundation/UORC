@@ -158,3 +158,31 @@ of causes: the functions it touches, and the functions it alone stops. The secon
 - `queue` merges the per-file rows of runs made in shards, counting a function once.
 
 It is measured on the C in this repository only (`UC-12`, level open).
+
+## The memory emitter
+
+The lift above has no memory, and the register shows memory is what stops nearly every function of a
+large project. `uorc modelled` writes a C function over the model of memory the lifter of compiled
+code already uses (hologram-compute, `vv/kernel/modelled-lift/prelude.lex`), so both lanes share one.
+
+```
+python -m uorc modelled FILE.c
+UORC_MODELLED=FOLDER python -m uorc agree FILE.c
+```
+
+- A value is a UInt64 holding its bits; a pointer is an address; memory is one map from address to byte.
+- A struct member is read and written at the offset and width clang states for it.
+- What C leaves undefined is no claim, never a guess: a byte the map does not hold, a zero divisor,
+  a shift by the width or more.
+- It reads integers, pointers, members, subscripts, enums with a name, `if`, and void results. It
+  refuses loops, switch, calls, globals, bit-fields, struct values and locals whose address is taken.
+
+`agree` compiles the original with clang, runs it on arenas of known bytes, and compares the model's
+result and every arena byte, call by call: agree, differ, or no claim. The model is run by the small
+evaluator kept beside that prelude, which is not LexLean and proves nothing. Neither file is copied
+into this repository; `UORC_MODELLED` names the folder holding them, and without it the agreement
+tests are skipped.
+
+On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. This is
+not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
+`lexlean check`.
