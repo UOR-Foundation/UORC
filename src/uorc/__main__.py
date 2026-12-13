@@ -2,6 +2,13 @@
 
   python -m uorc route              answer one request read from stdin, as the model does
   python -m uorc lift PATH [OUT]    lift every function of the C files under PATH; write OUT/Lifted.lex.tex and OUT/frontier.toml
+  python -m uorc signatures --cmd FILE.cmd | FILE.c [--root DIR] [--layouts] [--declared] [-- CLANG_FLAGS...]
+                                   lift nothing: one JSON row per function (names, C types, widths, signedness) and, with
+                                   --layouts, per struct a signature mentions, read from clang under the file's compile command
+  python -m uorc register --cmd FILE.cmd | --cmds LIST | FILE.c [--root DIR] [--out DIR] [--headers] [-- CLANG_FLAGS...]
+                                   lift nothing and keep no model text: per function, every cause that stops the lift,
+                                   then the ranked queue of causes (functions touched, functions stopped by it alone)
+  python -m uorc queue DIR...       the ranked queue over the *.register.jsonl files of earlier runs
   python -m uorc model              write UORC's own model in app/src from model/routes.toml and the C under fixtures/
 """
 from __future__ import annotations
@@ -10,7 +17,7 @@ import pathlib
 import re
 import sys
 
-from . import lift, register, routes
+from . import census, lift, register, routes, signatures
 
 ROOT = routes.ROOT
 
@@ -70,6 +77,16 @@ def main(argv):
         kinds = {k: sum(r["kind"] == k for r in rows) for k in ("lifted", "residue", "foreign", "effect")}
         print(f"{len(rows)} functions: " + ", ".join(f"{v} {k}" for k, v in kinds.items()) + f"; {len(theorems)} vector theorems")
         return 0
+    if cmd == "signatures":
+        code = signatures.main(argv[1:], sys.stdout.buffer)
+        if code == 64:
+            print(__doc__, file=sys.stderr)
+        return code
+    if cmd in ("register", "queue"):
+        code = (census.main if cmd == "register" else census.merge)(argv[1:], sys.stdout.buffer)
+        if code == 64:
+            print(__doc__, file=sys.stderr)
+        return code
     if cmd == "model":
         model()
         return 0

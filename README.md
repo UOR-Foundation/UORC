@@ -88,6 +88,43 @@ Measured, not claimed, on the C under `fixtures/` with clang 21.1.8:
   `double`, division by a variable, a shift by a variable, a call of a refused
   function, a call with no body, a global, a pointer.
 
+## The signature table
+
+A lift from compiled code sees positional parameters of some width and no
+signedness. The source says more. `uorc signatures` lifts nothing: it asks clang,
+under a file's own compile command, and writes one JSON row per function, to be
+joined by function name.
+
+```sh
+uorc signatures --cmd path/.name.o.cmd --root BUILD_ROOT --layouts > name.sig.jsonl
+uorc signatures file.c --layouts -- -Iinclude -DNAME=1 > file.sig.jsonl
+```
+
+- `--cmd` reads a kbuild `.name.o.cmd` file (or any file holding one compile
+  command), keeps every flag, drops `-c`, `-o` and the dependency-file flags,
+  and runs that compiler from `--root`.
+- The first row is the unit: the source and the data model (widths of `short`,
+  `int`, `long`, pointers, the sign of `char`), read from that compiler under
+  those flags.
+- Each function row has its name, file, line, whether it is static, inline or
+  variadic, and for its result and each parameter: the C type as written, the
+  type with typedefs resolved, its kind, width and signedness, and what a
+  pointer points to and whether through `const`.
+- With `--layouts`, each struct or union a signature mentions gets a row with
+  its size and every field's offset and width in bits, nested members included.
+- Files are paths from `--root` with forward slashes. A function defined in a
+  header keeps the header in `file` and names the `.c` file that pulled it in
+  as `unit`. Statics repeat across files, so join on name and file.
+- Many units in one call: repeat `--cmd`, or give `--cmds LIST` (one path a
+  line), with `--out DIR`. Each unit gets `DIR/<source>.sig.jsonl`, and
+  `DIR/summary.jsonl` has one row per unit, refused ones included.
+- `--declared` skips function bodies: faster, lists every declared function,
+  and writes `"defined": null` because it can no longer tell.
+
+What clang's AST does not state is written as `null`, never guessed: an enum's
+width, for one. Measured on the C under `tests/c` only (`UC-11`, level `open`);
+it has not been run on a large project.
+
 ## What it does not do yet
 
 Pointers and memory, structs, loops, `switch`, enums, floats, and anything a
@@ -98,3 +135,26 @@ these by how many functions each stops.
 ## Licence
 
 MIT OR Apache-2.0.
+
+## The refusal register
+
+`uorc lift` says whether a function is lifted. A large project asks an earlier question: which
+construct, built next, frees the most functions? `uorc register` answers by measurement.
+
+```
+python -m uorc register --cmds LIST --root BUILD_ROOT --out DIR
+python -m uorc queue DIR...
+```
+
+For every function a file defines, under that file's own compile command, it lists every cause
+that stops the lift, not only the first. The queue then gives two counts per cause and per family
+of causes: the functions it touches, and the functions it alone stops. The second is the work order.
+
+- A row holds a name, a place, a key and causes. No text of the source is kept.
+- A direct call is a boundary, as it is for the lifter of compiled code, so a function is charged
+  with its own causes and not its callees'.
+- `translated` means the translator admitted the body. Nothing was compiled, run or checked.
+- Functions that headers define are skipped unless `--headers` is given; the unit row counts them.
+- `queue` merges the per-file rows of runs made in shards, counting a function once.
+
+It is measured on the C in this repository only (`UC-12`, level open).
