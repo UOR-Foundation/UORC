@@ -207,6 +207,8 @@ def literal(node, ty):
 
 
 class Lifter:
+    boundary = False   # the register of a large project takes a direct call as a boundary: see census.py
+
     def __init__(self, fn, lifted):
         self.fn, self.lifted = fn, lifted
 
@@ -328,6 +330,8 @@ class Lifter:
             name = callee_of(e)
             if name == self.fn.name:
                 raise Refuse("call", "call outside the lift: a call of the function itself, whose measure is not derived")
+            if name not in self.lifted and self.boundary and name is not None:
+                return f"(boundary_{name} {' '.join(self.nat(self.expr(x, env)) for x in e['inner'][1:])})", ty, False
             if name not in self.lifted:
                 raise Refuse("call", "call outside the lift: a callee was refused")
             args = [self.nat(self.expr(x, env)) for x in e["inner"][1:]]
