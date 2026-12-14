@@ -1,0 +1,93 @@
+# Qualification of existing product gates; no publication or credentials.
+name: native qualification
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: native-qualification-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  qualify:
+    name: pinned Prism and C qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+      - name: Install qualified compiler candidate and probe declared-only AST
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends 'clang-20=1:20.1.2-0ubuntu1~24.04.3'
+          mkdir -p "$RUNNER_TEMP/uorc-bin"
+          ln -s /usr/bin/clang-20 "$RUNNER_TEMP/uorc-bin/clang"
+          echo "$RUNNER_TEMP/uorc-bin" >> "$GITHUB_PATH"
+          /usr/bin/clang-20 --version
+          printf 'int f(void) { return 1; }\n' | /usr/bin/clang-20 -x c -fsyntax-only -Xclang -skip-function-bodies -Xclang -ast-dump=json - > "$RUNNER_TEMP/declared.json"
+          python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); f=[x for x in d["inner"] if x.get("kind")=="FunctionDecl" and x.get("name")=="f"]; assert len(f)==1 and not any(x.get("kind")=="CompoundStmt" for x in f[0].get("inner", []))' "$RUNNER_TEMP/declared.json"
+      - name: Fetch pinned modelled test dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          lane="$RUNNER_TEMP/holo-linux"
+          git init "$lane"
+          git -C "$lane" remote add origin https://github.com/Hologram-Technologies/holo-linux.git
+          git -C "$lane" config remote.origin.promisor true
+          git -C "$lane" config remote.origin.partialclonefilter blob:none
+          git -C "$lane" sparse-checkout set modelled-lift
+          git -C "$lane" fetch --depth=1 --filter=blob:none origin 8adb43b9db877b2e56486708e911fe944a74ccc2
+          git -C "$lane" checkout --detach FETCH_HEAD
+          test "$(git -C "$lane" rev-parse HEAD)" = 8adb43b9db877b2e56486708e911fe944a74ccc2
+          test "$(git hash-object "$lane/modelled-lift/prelude.lex")" = e666853f1e7c17bc40dc420dd203dc9948f5a62d
+          test "$(git hash-object "$lane/modelled-lift/evaluate.py")" = 26712bbfc29a9b011399afd04e3ae1928fc5a0be
+          echo "UORC_MODELLED=$lane/modelled-lift" >> "$GITHUB_ENV"
+      - name: Fetch upstream-qualified LexLean test executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output lexlean-0.4.6-binaries.tar.gz https://github.com/UOR-Foundation/lexlean/releases/download/v0.4.6/lexlean-0.4.6-binaries.tar.gz
+          echo '1d95d6c135ff3a992e036cb4fa9919bd556113c52f3c9e2fb1014fa6f1d18c16  lexlean-0.4.6-binaries.tar.gz' | sha256sum -c -
+          mkdir lexlean-qualification
+          tar -xzf lexlean-0.4.6-binaries.tar.gz -C lexlean-qualification
+          bin=$(find lexlean-qualification -path '*/x86_64-unknown-linux-gnu/lexlean' -type f)
+          test -f "$bin"
+          echo "f3792df5f7c302742c4ee5ebb4104d40316afca645eb66da5a14859b9360c862  $bin" | sha256sum -c -
+          install -m 755 "$bin" "$RUNNER_TEMP/uorc-bin/lexlean"
+          echo "UORC_LEXLEAN=$RUNNER_TEMP/uorc-bin/lexlean" >> "$GITHUB_ENV"
+      - name: Verify tested revision and SDK pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -Fx 'prism-code = "0.11.14"' prism.project
+          python3 --version
+          clang --version
+      - name: Test source and generated model parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src python3 - <<'PY'
+          import unittest
+          suite = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or not result.testsRun:
+              raise SystemExit("Native qualification failed, skipped tests, or found no tests")
+          PY
+
+      - name: Check the model and policy through the existing SDK
+        run: npx --yes prism-code@0.11.14 check
+      - name: Build and replay the registered acceptance vectors
+        run: npx --yes prism-code@0.11.14 build
+      - name: Refuse generated source drift
+        run: git diff --exit-code -- .

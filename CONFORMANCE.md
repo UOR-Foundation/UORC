@@ -47,6 +47,18 @@ The three honesty levels (R2):
 | --- | --- | --- | --- |
 | `UC-12` | `open` | The refusal register gives, for each function a C file defines under its own compile command, every cause that stops the lift and none of the file's text, and ranks causes and their families by the functions each alone stops; a direct call is taken as a boundary and translated means only that the translator admitted the body; it is measured against the C under fixtures/ and tests/c and asserts nothing about any other file |  |
 
+## modelled
+
+| ID | Level | Statement | Evidence |
+| --- | --- | --- | --- |
+| `UC-13` | `open` | The memory emitter writes each function of a C file it admits as a definition over the shared model of memory, with locals whose address is taken in a frame, direct calls answered through the imports map and each loop as a definition that spends fuel; on the C under tests/c every sampled call agrees with the original compiled by clang or makes no claim, a planted defect is seen, and lexlean check accepts the text; it asserts nothing about any other file |  |
+
+## project
+
+| ID | Level | Statement | Evidence |
+| --- | --- | --- | --- |
+| `UC-14` | `open` | uorc project writes every C file under a folder as one LexLean project over the shared model of memory, with a frontier that lists each function as lifted or refused with its first cause and each file that did not compile, and uorc project --check says whether a folder is the current projection of its source; on the C under tests/c the projection passes lexlean check and a changed source is reported stale; lifted means a definition was written, not that its calls agree |  |
+
 ## lift
 
 | ID | Level | Statement | Evidence |
