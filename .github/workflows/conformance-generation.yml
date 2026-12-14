@@ -1,0 +1,44 @@
+# One-shot diagnostic only; never merge this workflow into main.
+name: Generate conformance on exact product revision
+on:
+  push:
+    branches: [qualification/5-conformance-generation]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+      - name: Execute authoritative generator and qualify exact result
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=11fddfc088b9aa8ffd6cfef14cf7ed0106f2d003
+          git worktree add --detach "$RUNNER_TEMP/uorc-product" "$base"
+          cd "$RUNNER_TEMP/uorc-product"
+          test "$(git rev-parse HEAD)" = "$base"
+          grep -Fx 'prism-code = "0.11.14"' prism.project
+          test -z "$(git status --porcelain)"
+          npx --yes prism-code@0.11.14 build
+          test "$(git status --porcelain)" = ' M CONFORMANCE.md'
+          git add CONFORMANCE.md
+          tree=$(git write-tree)
+          npx --yes prism-code@0.11.14 check
+          npx --yes prism-code@0.11.14 build
+          test -z "$(git diff --name-only)"
+          test "$(git write-tree)" = "$tree"
+          test "$(git diff --cached --name-only)" = CONFORMANCE.md
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "QUALIFIED_TREE=$tree"
+          echo "GENERATED_BLOB=$(git hash-object CONFORMANCE.md)"
+          echo BEGIN_GENERATED_CONFORMANCE_BASE64
+          base64 -w0 CONFORMANCE.md; echo
+          echo END_GENERATED_CONFORMANCE_BASE64
