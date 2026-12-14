@@ -485,6 +485,34 @@ class SwitchAndCopies(unittest.TestCase):
             self.assertGreater(rows[name]["differ"], 0, name)
 
 
+@unittest.skipUnless(agree.tools(), "UORC_MODELLED does not name the other lane's prelude and evaluator")
+class Gotos(unittest.TestCase):
+    """A jump forward is what follows its label, run from the jump; a jump back is refused, never guessed."""
+
+    def test_they_answer_as_the_compiled_originals_do(self):
+        rows = {r["name"]: r for r in agree.check("tests/c/gotos.c", str(ROOT))}
+        for name in ("checked", "unwind", "find", "skip"):
+            self.assertEqual((rows[name]["agree"], rows[name]["differ"]), (24, 0), name)
+
+    def test_a_jump_back_is_refused_at_the_jump(self):
+        unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/gotos.c", str(ROOT))
+        node = next(n for n in nodes if n["name"] == "again")
+        with self.assertRaises(modelled.Refuse) as caught:
+            modelled.emit(unit, node)
+        self.assertEqual((caught.exception.cause, caught.exception.detail), ("goto", "a jump back"))
+
+    def test_planted_defects_are_seen(self):
+        def other_exit(text):   # skip: what follows the label multiplies by 5, not 3
+            return text.replace("(3 : UInt64)", "(5 : UInt64)") if "k_skip_u0" in text else text
+
+        def lost_write(text):   # unwind: the undo exit's store of 0 stores 1
+            return re.sub(r"\(kStore4 (\w+) (\w+) \(0 : UInt64\)\)", r"(kStore4 \1 \2 (1 : UInt64))", text) if "k_unwind_u0" in text else text
+        import re
+        for change, name in ((other_exit, "skip"), (lost_write, "unwind")):
+            rows = {r["name"]: r for r in agree.check("tests/c/gotos.c", str(ROOT), change=change)}
+            self.assertGreater(rows[name]["differ"], 0, name)
+
+
 class Pointers(unittest.TestCase):
     """A call through a pointer is the other lane's kCall: the callbacks map gives a stand-in taken to write nothing."""
 
@@ -508,7 +536,7 @@ class Checked(unittest.TestCase):
         import subprocess
         import tempfile
         lane = pathlib.Path(os.environ["UORC_MODELLED"])
-        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers"):
+        for name in ("memory", "calls", "frame", "loops", "exprs", "globals", "switch", "pointers", "gotos"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 project = pathlib.Path(tmp) / "project"
                 shutil.copytree(lane / "project", project, ignore=shutil.ignore_patterns(".lexlean", ".lake", "src"))

@@ -220,6 +220,7 @@ class Function:
         self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
         self.size, self.boundaries, self.frame = 0, set(), {}
         self.fuel, self.loops, self.owner = "fuel", {}, {}
+        self.labels, self.passed = {}, []   # a label of an open block: what follows it; the labels the path is past
         self.named, self.data, self.placed, self.indirect = {}, [], {}, False
         self.locals = {n["id"] for n in walk(node) if n.get("kind") in ("VarDecl", "ParmVarDecl")}   # named: parameter -> (symbol, internal, size, writable); data: (address, bytes)   # loops: definition name -> (parameter text, body)
 
@@ -691,7 +692,34 @@ class Function:
             return text
 
         if kind == "CompoundStmt":
-            return self.run(s.get("inner", []) + rest, env, memory)
+            inner = s.get("inner", [])
+            kept = dict(self.labels)
+            for i, c in enumerate(inner):   # a label of this block, and what follows it, while the block is open
+                while c.get("kind") == "LabelStmt":
+                    self.labels[c["declId"]] = [c] + inner[i + 1:] + rest
+                    c = labelled(c)
+            try:
+                return self.run(inner + rest, env, memory)
+            finally:
+                self.labels = kept
+        if kind == "LabelStmt":   # met in order: the statement it names; a jump to it from below would be a jump back
+            self.passed.append(s["declId"])
+            try:
+                return self.run([labelled(s)] + rest, env, memory)
+            finally:
+                self.passed.pop()
+        if kind == "GotoStmt":
+            # A jump forward is what follows the label, run from here with the locals as they are now. What follows
+            # the goto itself is never run. A jump back would be a loop with no fuel, and is refused.
+            target = s["targetLabelDeclId"]
+            if target in self.passed:
+                raise Refuse("goto", "a jump back")
+            if target not in self.labels:
+                raise Refuse("goto", "into a block the jump is not inside")
+            try:
+                return self.run(self.labels[target], env, memory)
+            except KeyError:
+                raise Refuse("goto", "over a declaration")
         if kind == "NullStmt":
             return self.run(rest, env, memory)
         if kind == "ReturnStmt":
@@ -747,8 +775,8 @@ class Function:
             return close(self.switch(s, rest, cx))
         if kind in ("CaseStmt", "DefaultStmt"):
             raise Refuse("switch", "a case label inside a block of its switch")
-        if kind in ("GotoStmt", "LabelStmt", "IndirectGotoStmt"):
-            raise Refuse("goto")
+        if kind == "IndirectGotoStmt":
+            raise Refuse("goto", "to a computed address")
         if kind in ("GCCAsmStmt", "MSAsmStmt"):
             raise Refuse("inline assembly")
         if kind == "AttributedStmt":   # fallthrough, likely, unlikely: an attribute changes nothing the model computes
@@ -984,6 +1012,14 @@ def mark_breaks(node, owner, target):
         if c["kind"] == "BreakStmt":
             owner[c["id"]] = target
         mark_breaks(c, owner, target)
+
+
+def labelled(s):
+    """The statement a label names."""
+    inner = [c for c in s.get("inner", []) if c.get("kind") and not c["kind"].endswith("Attr")]
+    if len(inner) != 1:
+        raise Refuse("goto", "a label naming no one statement")
+    return inner[0]
 
 
 def returns(stmts):
