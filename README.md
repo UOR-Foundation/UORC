@@ -16,7 +16,7 @@ Understand what your C code does, and what has actually been checked.
 UORC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
 and [UOPython](https://github.com/UOR-Foundation/UOPython) is to Python. It
 reads a C project and turns it into a source-linked
-[Prism](https://github.com/UOR-Foundation/template) model. Its contract is
+[Prism model](https://github.com/UOR-Foundation/prismpm). Its contract is
 **route, admit or refuse**, never guess:
 
 - A fact with a supported, unambiguous route becomes a model record.
@@ -38,7 +38,7 @@ From a source checkout, using Python 3.11 or later and a POSIX shell:
 printf 'function-body' | PYTHONPATH=src python -m uorc route
 ```
 
-Expected first line: `route UC-R14`. Earlier source `39d358ed` passed 3/3 route parity tests on Python 3.12; this successor's full compiled lift and kernel qualification remain unverified.
+Expected first line: `route UC-R14`. Earlier source `39d358ed` passed 3/3 route parity tests on Python 3.12. The source at `f9681ee` was qualified with Clang 20.1.2, pinned modelled-lift inputs, LexLean 0.4.6 and prism-code 0.11.14: 92 native tests (no skips), 226 kernel theorems and 40 acceptance vectors passed. These results apply to that source and environment, not arbitrary C programs or newer toolchain versions.
 
 ## Try it
 
