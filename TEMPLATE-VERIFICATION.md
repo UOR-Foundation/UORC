@@ -45,3 +45,31 @@ Each was applied in place, run with `prism-code check`, and restored; restored,
 The first row is evidence on 12 sampled inputs per function, not a proof for
 every input: the nine vectors that keep all three values on one side of the
 sign bit still pass with the defect in place.
+
+## Repository baseline planted-defect qualification
+
+The new repository baseline workflow is a structural hygiene check only, not model
+qualification or effective governance admission. The exact workflow blob
+`2830469d10f9f5af1c36e487cb4fa2282903c5b2` was retrieved, Git-hash checked,
+and its unchanged Bash `run` block extracted in an isolated local Git fixture.
+The tested command was `EVENT=pull_request PR_BASE=<base> HEAD_SHA=<head> bash guard.sh`,
+with real committed fixture revisions; every plant was restored before the next.
+
+| Fixture | Actual exit | Diagnostic |
+| --- | ---: | --- |
+| Valid committed documents and change | 0 | Accepted |
+| Empty README | 1 | Empty committed document: README.md |
+| Whitespace-only README | 1 | Blank committed document: README.md |
+| NUL in README | 1 | NUL byte in committed document: README.md |
+| Invalid UTF-8 in README | 1 | Invalid UTF-8 document: README.md |
+| Trailing whitespace in changed README | 2 | README.md:1: trailing whitespace. |
+| README replaced by a symlink | 1 | Missing or invalid committed document: README.md |
+| README removed | 1 | Missing or invalid committed document: README.md |
+| Incorrect expected HEAD | 1 | Exact revision comparison refused |
+| Restored valid revision | 0 | Accepted |
+
+All ten expected outcomes observed. These are local fixture results for the
+identical committed workflow bytes, not a claim that the provider rejected a
+real merge, that this guard proves the product, or that repository-specific
+owner authority has been established. The pinned SDK and native test gate
+remain separate and mandatory.
