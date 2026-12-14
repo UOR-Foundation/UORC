@@ -7,6 +7,10 @@
 
 C code can hide behavior in implicit conversions and target-specific semantics. UORC records supported interpretations and refusals.
 
+[Try it](#try-it) · [What it reads, and why the source](#what-it-reads-and-why-the-source) · [What it contains](#what-it-contains) · [The lift](#the-lift) · [The signature table](#the-signature-table) · [What it does not do yet](#what-it-does-not-do-yet) · [Licence](#licence) · [The refusal register](#the-refusal-register) · [A whole folder at once](#a-whole-folder-at-once) · [Calls as theorems: uorc prove](#calls-as-theorems-uorc-prove) · [The memory emitter](#the-memory-emitter)
+
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-718096)](LICENSE-MIT) [![Verification scope](https://img.shields.io/badge/evidence-verification-718096)](VERIFICATION.md)
+
 Understand what your C code does, and what has actually been checked.
 
 UORC is to C what [UORust](https://github.com/UOR-Foundation/UORust) is to Rust
@@ -26,22 +30,17 @@ reads a C project and turns it into a source-linked
 > first. That is differential evidence that Lean's kernel checks, not a proof
 > for every input.
 
-[Try it](#try-it) · [What it reads, and why the source](#what-it-reads-and-why-the-source) · [What it contains](#what-it-contains) · [The lift](#the-lift) · [What it does not do yet](#what-it-does-not-do-yet) · [Licence](#licence)
+## Evaluate the route-only path
 
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-718096)](LICENSE-MIT) [![Verification scope](https://img.shields.io/badge/evidence-verification-718096)](VERIFICATION.md)
-
-## Try it
-
-From a source checkout, first exercise the route-only path (Python 3.11 or later, POSIX shell):
+From a source checkout, using Python 3.11 or later and a POSIX shell:
 
 ```sh
 printf 'function-body' | PYTHONPATH=src python -m uorc route
 ```
 
-Expected first line: `route UC-R14`. Historical observation on the earlier source revision `39d358ed` (Python 3.12); all 3 route parity tests passed. Clang was unavailable, so compiled lift and kernel qualification remain NOT_RUN.
+Expected first line: `route UC-R14`. Earlier source `39d358ed` passed 3/3 route parity tests on Python 3.12; this successor's full compiled lift and kernel qualification remain unverified.
 
-The following full workflow is source-checkout guidance, not a published-package or proof receipt:
-
+## Try it
 
 ```sh
 python -m pip install -e .            # Python 3.11 or later; no dependencies
@@ -180,3 +179,145 @@ of causes: the functions it touches, and the functions it alone stops. The secon
 - `queue` merges the per-file rows of runs made in shards, counting a function once.
 
 It is measured on the C in this repository only (`UC-12`, level open).
+
+## A whole folder at once
+
+```sh
+UORC_MODELLED=path/to/modelled-lift python -m uorc project SRC --out DIR
+cd DIR && lexlean lock && lexlean check
+python -m uorc project SRC --out DIR --check
+```
+
+As `uorust project` does for a Cargo workspace, this writes every C file under SRC as one LexLean
+project over the shared model of memory: `src/Lifted.lex.tex` (the prelude, then each function the
+memory emitter admits; file n is unit n), `frontier.toml` (each function lifted or refused with
+its first cause, each file that did not compile with the default flags), and `records.json` for
+the other lane. `--check` writes nothing and says whether DIR is the current projection. Lifted
+means a definition was written and lexlean check reads it; whether its calls agree is `uorc agree`'s
+question. On `tests/c`: 75 of 82 functions lifted, and lexlean check accepts the project.
+
+## Calls as theorems: uorc prove
+
+```
+UORC_MODELLED=FOLDER python -m uorc prove FILE.c --out DIR [--per N] [--verify]
+```
+
+`agree` compares the model with the compiled original using the other lane's evaluator, which proves
+nothing. `prove` states the first N agreeing calls of each function (4 by default; the first samples
+are the boundary values) as LexLean theorems. Each says that the model, started on the arena bytes and
+globals the original started on, returns the original's result and leaves the bytes the original left.
+The proof is `reflexivity{}`: Lean's kernel evaluates both sides. `statements.json` lists each
+function as stated (with each theorem's kappa over its definition and its statement) or not stated,
+with the cause.
+
+With `--verify`, `lexlean verify` decides them, in a loop modelled on `uorust prove`:
+- An axiom set the verifier reports (LLV7005) is learned, and the run is repeated.
+- A theorem a diagnostic points into is refused and taken out.
+- A failure no diagnostic points at decides nothing.
+
+`verdicts.json` gives each theorem as proved, refused or undecided. Proved is said only of a theorem
+present in a run that exited 0.
+
+A proved theorem is a fact about the model, checked by the kernel, for that one call. That the
+original gave the same answer is still a run of the compiled original, not a proof. Functions whose
+calls cross a boundary are not stated yet, since the imports map holds functions and cannot be written
+as a literal. Functions that call through a pointer are not stated either.
+
+On `tests/c/memory.c`, every one of the 14 functions is stated, and `lexlean check` accepts the
+module. `lexlean verify` has not been run here: it needs Lean and about 6 GB of free memory.
+
+## The memory emitter
+
+The lift above has no memory, and the register shows memory is what stops nearly every function of a
+large project. `uorc modelled` writes a C function over the model of memory the lifter of compiled
+code already uses (Hologram-Technologies/holo-linux, `modelled-lift/prelude.lex`), so both lanes share one.
+
+```
+python -m uorc modelled FILE.c
+UORC_MODELLED=FOLDER python -m uorc agree FILE.c
+```
+
+- A value is a UInt64 holding its bits; a pointer is an address; memory is one map from address to byte.
+- A struct member is read and written at the offset and width clang states for it.
+- What C leaves undefined is no claim, never a guess: a byte the map does not hold, a zero divisor,
+  a shift by the width or more.
+- It reads integers, pointers, members, subscripts, enums with a name, `if`, and void results. It
+  refuses loops, switch, globals, bit-fields and structs copied whole.
+- A local whose address is taken, a local array and a local struct live in a frame in memory, at
+  addresses made up as the other lane makes them; a read before a write is no claim. An initializer
+  list zero-fills the object, then stores its members.
+- A direct call is a boundary, answered by the imports map (`kImport`, keyed as the other lane keys it):
+  the callee's own lift, or a recorded answer. A call inside a condition is refused, since the memory
+  after it would depend on the branch taken.
+
+`agree` compiles the original with clang, runs it on arenas of known bytes, and compares the model's
+result and every arena byte, call by call: agree, differ, or no claim. The model is run by the small
+evaluator kept beside that prelude, which is not LexLean and proves nothing. Neither file is copied
+into this repository; `UORC_MODELLED` names the folder holding them, and without it the agreement
+tests are skipped.
+
+`modelled --records FILE` and `agree --calls DIR` also write what the other lane's own tools read: a record per
+function for its `workspace.py`, and each sampled call as a line for its compiled driver, so the same
+calls can be judged by compiled Lean and not only by the evaluator.
+
+`modelled --cmd` and `agree --cmd FILE.o.cmd --root DIR` read a kbuild unit under its own compile command, as `register`
+does, and runs it natively as a user-space program: the same text under the same `-D`, `-I` and
+`-include` flags, with the flags only a kernel can run or link (`-mcmodel=kernel`, `-ffreestanding`,
+`-mno-red-zone`, `-pg`, `-mfentry`, return thunks, the stack protector's segment guard) left out. A
+function the unit declares and some body names, and has no body for, becomes a stub that traps; an
+extern variable some body names gets weak storage. A unit whose harness does not compile is refused
+with clang's first error line. Nothing is written but the `--calls` folder and the counts. On
+`tests/c/kunit` (a kernel-shaped unit written for the tests): 4 of 4 emitted, 96 calls agree, 0 differ.
+
+For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
+callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
+from those records, as the other lane's driver answers them.
+
+On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 136 calls agree, 0 differ, 8 no claim (calls that reach `report`, which is only declared); swapped arguments and a stale
+memory after a call are each seen as differ. A call that reaches a function the harness only stubs
+(one no unit here defines) says so, and is no claim: the original and the model both stopping there
+tests nothing.
+On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
+and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
+recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the
+model's call is matched by those bytes at its own argument and given those writes, as the other
+lane's driver does. The span runs from the pointer to the end of the local object the call site took
+it from, so an array passed as a pointer and a byte pointer into a local are covered; where the call
+site names no local, it is one object of the pointed-at type, and a byte or void pointer then claims
+nothing. A span holding a byte the model never wrote is no claim.
+
+A loop is its own definition, as the other lane writes one: it takes the memory and each local set
+where the loop starts, matches on the fuel first (one unit a turn; out of fuel is no claim), and
+runs what follows the loop on the way out. `break` and `continue` go there or round again. Loops
+that call each other, as nested loops do, are one mutual group. On `tests/c/loops.c`: 10 of 10
+emitted, 240 calls agree, 0 differ, 0 no claim; lexlean check accepts the text. A local never set
+before a loop and read after it is refused.
+
+A GNU statement expression `({ ...; value; })` runs its statements straight through in place;
+one that holds a branch or a loop is refused. `__builtin_expect` is its first argument. A comma,
+an assignment, a compound assignment and an increment may be used as values. A write on one side
+of `&&`, `||` or `?:` is refused (cause "effect in a condition"): that side's model is evaluated
+apart, and the write would be lost. On `tests/c/exprs.c`: 8 of 9 emitted, 192 calls agree, 0 differ.
+
+A global is memory at an address its own parameter gives, `g_<name>` before `memory` (`_u<unit>`
+added for a static one), as the other lane names it. Constant data the file states (a `const`
+global with a value the lift works out, or a string literal) is stored before the body runs at an
+address made up from 0x100000000000, 16-aligned, never the same twice. A record lists each global
+under "globals". In the checker, each writable global is filled with seeded bytes before the call
+and read back after; a call returning an address of placed data is no claim, since the original's
+address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim.
+
+A switch is a chain of tests on its value: each case runs from its label to the end of the body,
+falling through, then what follows the switch; `break` goes there and `continue` to the loop around
+it. GNU case ranges are read; a label inside a nested block is refused. A struct or union assigned
+or initialized whole is copied 8, 4, 2 and 1 bytes at a time, every byte read before any is written.
+A local that a path reaches without passing its declaration is refused, never read as a global. On
+`tests/c/switch.c`: 6 of 6 emitted, 144 agree, 0 differ.
+
+A call through a pointer is the other lane's `(kCall callbacks target a..f)`: the callbacks map
+gives the stand-in for the target, taken to write nothing, and a target it does not hold is no
+claim. The record says `indirect` and carries that note. This checker cannot yet give the model a
+real callee, so it gives every such call no claim: these functions are emitted and pass lexlean
+check, and nothing here says their calls agree. This is
+not yet a row of the register of claims in `model/ids.toml`, and no emitted text has been through
+`lexlean check`.

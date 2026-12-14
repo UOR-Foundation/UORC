@@ -18,6 +18,7 @@ from __future__ import annotations
 import codecs
 import json
 import os
+import pathlib
 import re
 import shlex
 import subprocess
@@ -35,7 +36,7 @@ class Refused(Exception):
 
 def read_command(path):
     """The compiler, its flags and the source of a kbuild `.NAME.o.cmd` file (or any file holding one compile command)."""
-    text = open(path, encoding="utf-8", errors="replace").read()
+    text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     m = re.search(r"^(?:saved)?cmd_\S+\s*:=\s*(.*)$", text, re.M)
     tokens = shlex.split(m.group(1) if m else text.strip().splitlines()[0])
     for stop in (";", "&&", "||", "|"):
@@ -60,6 +61,13 @@ def read_command(path):
     return compiler, flags, source
 
 
+def first_error(text):
+    """clang's first error line; "In file included from" lines only say where it was, so they are passed over."""
+    lines = text.strip().splitlines()
+    pick = next((ln for ln in lines if ": error:" in ln or ln.startswith("clang: error")), lines[0] if lines else "the compiler refused the file")
+    return pick[:200]
+
+
 def process(compiler, args, cwd, **kw):
     compiler = os.environ.get("UORC_CLANG", compiler)
     prefix = ["wsl", "-e"] if os.name == "nt" and not os.environ.get("UORC_CLANG") else []
@@ -68,9 +76,14 @@ def process(compiler, args, cwd, **kw):
 
 def run(compiler, args, cwd):
     cmd, kw = process(compiler, args, cwd)
-    r = subprocess.run(cmd, input=b"", capture_output=True, **kw)
+    for attempt in range(4):
+        r = subprocess.run(cmd, input=b"", capture_output=True, **kw)
+        if r.returncode == 0 or cmd[0] != "wsl" or r.stderr.strip():
+            break   # an answer from the compiler; a WSL that did not start says nothing on stderr, and is asked again
+        import time
+        time.sleep(3)
     if r.returncode != 0:
-        raise Refused((r.stderr.decode(errors="replace").strip().splitlines() or ["the compiler refused the file"])[0][:200])
+        raise Refused(first_error(r.stderr.decode(errors="replace")))
     return r.stdout.decode(errors="replace")
 
 
@@ -133,7 +146,7 @@ def top_level(compiler, args, cwd):
         err = errors.read().decode(errors="replace")
         errors.close()
     if code != 0:
-        raise Refused((err.strip().splitlines() or ["the compiler refused the file"])[0][:200])
+        raise Refused(first_error(err))
 
 
 PLACE = re.compile(r'"includedFrom": \{\s*"file": "(?:[^"\\\\]|\\\\.)*"|"file": "((?:[^"\\\\]|\\\\.)*)"|"line": (\d+)')
