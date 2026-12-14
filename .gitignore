@@ -17,3 +17,6 @@
 __pycache__/
 *.egg-info/
 /out/
+
+# folders the tests make; WSL may hold one past its cleanup
+tests/tmp*/

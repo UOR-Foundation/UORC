@@ -11,6 +11,8 @@ The existing [README](../../README.md) describes source-linked translation of su
 | CLI | [__main__.py](../../src/uorc/__main__.py) | Entry and command routing |
 | Fact routing | [route table](../../model/routes.toml), [router](../../src/uorc/routes.py) | Declared routes and refusals |
 | Translation | [lifter](../../src/uorc/lift.py) | Source-to-LexLean translation and supported forms |
+| Project closure and compiler evidence | [project](../../src/uorc/project.py), [signatures](../../src/uorc/signatures.py), [prove](../../src/uorc/prove.py), [agreement](../../src/uorc/agree.py) | Project inventory, typed call/signature mapping and sampled verification |
+| Modelled memory path | [modelled](../../src/uorc/modelled.py), [generated-code debt](../generated-code-debt.md) | Model-backed memory behavior and documented open limitations |
 | Evidence register | [register](../../src/uorc/register.py), [IDs](../../model/ids.toml), [ledger](../../model/ledger.toml) | Recorded dispositions, claims and evidence boundaries |
 | Formal model | [app/src](../../app/src/) | CInt and Codes; bounded integer and conversion semantics; model definitions and checked vectors |
 | Qualification | [tests](../../tests/), [scenarios](../../features/suites/), [verification](../../VERIFICATION.md) | Product-specific tests and existing Prism checks |

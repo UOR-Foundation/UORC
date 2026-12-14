@@ -436,10 +436,10 @@ def translate(fn, lifted, used):
 # ---------------------------------------------------------------- the compiled original
 
 
-def shell(script, stdin):
+def shell(script, stdin, cwd=None):
     """Run a POSIX shell script with clang on its path: natively, or inside WSL on Windows."""
     prefix = ["wsl", "-e", "sh", "-c"] if os.name == "nt" and not os.environ.get("UORC_CLANG") else ["sh", "-c"]
-    return subprocess.run(prefix + [script], input=stdin, capture_output=True)
+    return subprocess.run(prefix + [script], input=stdin, capture_output=True, cwd=cwd)
 
 
 def clang():
