@@ -228,6 +228,47 @@ class Agree(unittest.TestCase):
         rows = self.judged("int second(const int *p)\n{\n\tint a = *p++;\n\n\treturn a - *p;\n}\n")
         self.assertEqual((rows["second"]["verdict"], rows["second"]["differ"], rows["second"]["agree"]), ("emitted", 0, 24))
 
+    def test_a_callee_that_writes_over_the_harness_is_not_believed(self):
+        # among the samples of n are 2^64 - 1 and 2^64 - 2: memcpy may return from them, having written far past the arena
+        rows = self.judged("void *memcpy(void *to, const void *from, unsigned long n);\n"
+                           "struct part { unsigned long count; unsigned char bytes[64]; };\n\n"
+                           "void append(struct part *p, const unsigned char *from, unsigned long n)\n{\n"
+                           "\tmemcpy(&p->bytes[p->count % 64], from, n);\n\tp->count += n;\n}\n")
+        self.assertEqual((rows["append"]["verdict"], rows["append"]["differ"]), ("emitted", 0))
+        self.assertGreater(rows["append"]["agree"], 0)
+
+    def test_the_functions_own_name_as_an_argument_is_recorded(self):
+        rows = self.judged("__attribute__((noinline)) static int trace(int line, const char *name)\n{\n\treturn line + name[0];\n}\n\n"
+                           "int traced(int x)\n{\n\treturn trace(x, __func__);\n}\n")
+        self.assertEqual((rows["traced"]["differ"], rows["traced"]["agree"]), (0, 24))
+
+    def test_a_register_local_passed_to_a_callee(self):
+        rows = self.judged("__attribute__((noinline)) static int first(const int *p)\n{\n\treturn p[0];\n}\n\n"
+                           "int through(const int *p)\n{\n\tregister const int *q = p;\n\n\treturn first(q);\n}\n")
+        self.assertEqual((rows["through"]["differ"], rows["through"]["agree"]), (0, 24))
+
+    def test_two_local_structs_of_one_name_are_refused_not_guessed(self):
+        text = ("__attribute__((noinline)) static int use(int *p)\n{\n\treturn p[0];\n}\n\n"
+                "int wide(int x)\n{\n\tstruct rec { int a; long b[3]; } r = { .a = x };\n\n\treturn use(&r.a) + sizeof(r);\n}\n\n"
+                "int narrow(int x)\n{\n\tstruct rec { int a; } r = { .a = x };\n\n\treturn use(&r.a);\n}\n")
+        rows = self.judged(text)
+        for name in ("wide", "narrow"):
+            self.assertNotEqual(rows[name]["verdict"], "emitted", name)
+
+    def test_a_callees_own_calls_are_not_recorded(self):
+        # log is given a pointer whose length nothing states, which no record can hold; only middle calls it, and outer asks middle alone
+        rows = self.judged("__attribute__((noinline)) static int log(const char *s)\n{\n\treturn *s != 0;\n}\n\n"
+                           "__attribute__((noinline)) static int middle(int x)\n{\n\tchar *s = (char *)&x;\n\n\treturn log(s) + x;\n}\n\n"
+                           "int outer(int x)\n{\n\treturn middle(x) * 2;\n}\n")
+        self.assertEqual((rows["outer"]["differ"], rows["outer"]["agree"]), (0, 24))
+
+    def test_a_callee_given_a_struct_over_4096_bytes_is_recorded_whole(self):
+        rows = self.judged("struct big { int n[1500]; };\nstatic struct big held;\n\n"
+                           "__attribute__((noinline)) static struct big *where(void)\n{\n\treturn &held;\n}\n\n"
+                           "__attribute__((noinline)) static void put(struct big *b, int at, int x)\n{\n\tb->n[at & 1023] += x;\n}\n\n"
+                           "void put_held(int at, int x)\n{\n\tput(where(), at, x);\n}\n")
+        self.assertEqual((rows["put_held"]["verdict"], rows["put_held"]["differ"]), ("emitted", 0))
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)

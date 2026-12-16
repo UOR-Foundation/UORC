@@ -33,6 +33,7 @@ LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "ms
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
+OBJECT_LIMIT = 65536   # the most bytes of one object behind a pointer that a recorder copies
 MOVED_EXIT = 96   # a callee changed a global the model names: the call is made again with stand-ins
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 ANSWERS = {"int": 1, "_Bool": 2, "ptr": 3, "void": 3}   # what a stand-in answers, by its result's kind; see uorc_stand
@@ -258,17 +259,17 @@ def stands(unit, name):
 
 
 def constant_text(a):
-    """The bytes of constant text an argument points at the start of, its NUL included: a string literal's, or those
-    of a constant array of characters. None for any other argument."""
+    """The bytes of constant text an argument points at the start of, its NUL included: a string literal's, those
+    of a constant array of characters, or the function's own name (__func__). None for any other argument."""
     import re
     while a.get("kind") in ("ImplicitCastExpr", "ParenExpr", "CStyleCastExpr") and a.get("inner"):
         a = a["inner"][-1]
-    if a.get("kind") not in ("StringLiteral", "DeclRefExpr"):
+    if a.get("kind") not in ("StringLiteral", "DeclRefExpr", "PredefinedExpr"):
         return None
     if a["kind"] == "DeclRefExpr" and a.get("referencedDecl", {}).get("kind") != "VarDecl":
         return None
     m = re.fullmatch(r"(const )?char\s*\[(\d+)\]", a.get("type", {}).get("qualType", ""))
-    return int(m.group(2)) if m and (m.group(1) or a["kind"] == "StringLiteral") else None
+    return int(m.group(2)) if m and (m.group(1) or a["kind"] != "DeclRefExpr") else None
 
 
 def passed(unit, n, decl):
@@ -324,7 +325,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 cannot[node["name"]] = why
                 continue
             local = {n2["id"]: n2 for n2 in modelled.walk(node) if n2["kind"] in ("VarDecl", "ParmVarDecl")
-                     and n2.get("storageClass") not in ("static", "extern")}
+                     and n2.get("storageClass") not in ("static", "extern", "register")}   # a register local has no address to span from
             spans = []
             for k, a in enumerate(n["inner"][1:]):   # the local object each pointer argument is taken from: the span runs to its end
                 refs = {r["referencedDecl"]["id"]: r["referencedDecl"]["name"] for r in modelled.walk(a)
@@ -375,10 +376,12 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 size = None
             if size and t.to.split()[-1] in ("void", "char"):
                 size = None   # a byte pointer may reach any length: one object of its type claims nothing
+            if size and size > OBJECT_LIMIT:
+                size = None   # no room to keep a copy of it
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
             before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_nowhere(p{i});"
-                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{modelled.STACK_LIMIT}];"
+                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
             shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) uorc_printf("%02x", b{i}[k]); }} }}'
                          f' else uorc_printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
@@ -386,16 +389,26 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
         shown += [f'uorc_printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
         parts.append(f"""static {recorder_signature(unit, decl, key, parms)}
 {{
+	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
+	if (uorc_depth) {{   /* a call made inside a recorded callee: the model asks the callee alone, whose record holds all this one does */
+		uorc_span_clear();
+		{make}
+		return{'' if rt.kind == 'void' else ' r'};
+	}}
 	unsigned char was[uorc_used], held[uorc_watched + 1];
 	uorc_hold(held);
 	for (int i = 0; i < uorc_used; i++) was[i] = uorc_arena[i];
 	{' '.join(before)}
 	uorc_span_clear();
-	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
-	int stood = uorc_stood;
+	int stood = uorc_stood, used = uorc_used, end = uorc_slot_end[0];
 	uorc_stood = 0;
+	uorc_depth = 1;
 	{make}
+	uorc_depth = 0;
 	uorc_lost = 0;
+	/* a callee that wrote far past the arena (memcpy of 2^64 - 2 bytes returns) wrote over the harness too, and nothing it
+	   would record from here can be trusted: again, with stand-ins, which write nothing */
+	if (uorc_used != used || uorc_slot_end[0] != end || (uorc_stood & ~1)) uorc_exit({MOVED_EXIT});
 	if (uorc_moved(held)) {{   /* the record keeps no write to a global: again, with stand-ins, which write none */
 		if (!uorc_alone) uorc_exit({MOVED_EXIT});
 		uorc_lost = 1;
@@ -652,7 +665,7 @@ static unsigned char uorc_arena[{SLOTS * WINDOW}] __attribute__((aligned(64)));
 static int uorc_used = {ARENA};   /* the bytes of it this call has */
 static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}}, uorc_slot_end[{SLOTS}];
-static int uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
+static int uorc_depth, uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
 static unsigned uorc_seed;
 static const unsigned char *uorc_lo[6];
 static unsigned long uorc_n[6];
