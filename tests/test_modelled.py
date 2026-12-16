@@ -212,6 +212,18 @@ class Agree(unittest.TestCase):
         self.assertEqual({c["before"][i] for c in calls if c["function"] == "member" for i in (4, 7, 16)}, {0, 1})   # both are tried
         self.assertGreater(max(c["before"][0] for c in calls if c["function"] == "member"), 1)   # and no other byte is narrowed
 
+    def test_a_bool_behind_a_pointer_with_no_type_is_no_claim_when_it_is_not_0_or_1(self):
+        # the sampler cannot keep a byte to 0 or 1 where the pointer's type does not say it is a _Bool
+        rows = self.judged("struct opaque { long h; _Bool on; int n; };\n\n"
+                           "int behind(void *p)\n{\n\tstruct opaque *o = p;\n\n\treturn o->on ? o->n : 7;\n}\n")
+        self.assertEqual((rows["behind"]["verdict"], rows["behind"]["differ"]), ("emitted", 0))
+        self.assertGreater(rows["behind"]["no_claim"], 0)
+
+    def test_a_function_declared_through_a_typedef_of_its_type_keeps_its_result_width(self):
+        rows = self.judged("typedef int count_fn(const unsigned int *);\nextern count_fn count_of;\n\n"
+                           "int count_of(const unsigned int *p)\n{\n\treturn *p;\n}\n")
+        self.assertEqual((rows["count_of"]["verdict"], rows["count_of"]["differ"], rows["count_of"]["agree"]), ("emitted", 0, 24))
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)

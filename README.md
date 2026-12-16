@@ -292,7 +292,8 @@ tests the caller given that answer, not the callee, and `agree` counts these cal
 never returns, or whose result is not one value, still ends the call: no claim.
 When a call ends the process other than by an illegal instruction, it is made once more with a
 stand-in answering for every recorded callee: a callee that only a kernel can run says nothing about
-its caller. A caller that crashes by itself stays no claim. A pointer read from the sample memory leads
+its caller. A caller that crashes by itself stays no claim. A `_Bool` read from memory whose byte is neither 0 nor 1 gives the model no answer, so that call is no claim: the
+samples keep such a byte to 0 or 1 only where the pointer's type says it is a `_Bool`, and C gives any other byte no meaning. A pointer read from the sample memory leads
 nowhere; one that is passed on is recorded by its value.
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
