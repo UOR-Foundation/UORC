@@ -224,6 +224,10 @@ class Agree(unittest.TestCase):
                            "int count_of(const unsigned int *p)\n{\n\treturn *p;\n}\n")
         self.assertEqual((rows["count_of"]["verdict"], rows["count_of"]["differ"], rows["count_of"]["agree"]), ("emitted", 0, 24))
 
+    def test_an_increment_in_a_locals_initializer_is_kept(self):
+        rows = self.judged("int second(const int *p)\n{\n\tint a = *p++;\n\n\treturn a - *p;\n}\n")
+        self.assertEqual((rows["second"]["verdict"], rows["second"]["differ"], rows["second"]["agree"]), ("emitted", 0, 24))
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)

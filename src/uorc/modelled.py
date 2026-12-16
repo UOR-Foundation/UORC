@@ -904,7 +904,10 @@ class Function:
                 if init:
                     self.initialize(self.frame[d["id"]], t, init, cx)
                 continue
-            cx.env = {**cx.env, d["id"]: ((cx.let(self.expr(init, cx)[0]) if init else None), t)}
+            # the initializer first, then the locals as it left them: `char c = *p++;` moves p, and locals read before
+            # the initializer ran would put the old p back
+            value = cx.let(self.expr(init, cx)[0]) if init else None
+            cx.env = {**cx.env, d["id"]: (value, t)}
 
     def statement_value(self, e, t, cx):
         """A GNU statement expression: its statements run in order, straight through; its value is the last one's."""
