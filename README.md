@@ -271,9 +271,11 @@ with clang's first error line. Nothing is written but the `--calls` folder and t
 
 A pointer argument leads to sample memory of the shape its type says: the object itself (at most 1,536
 bytes of it, at least 64), and after it one object for each type its pointers lead to that the function
-points at, at most 2,048 bytes together. Such a pointer is null in one call of eight. A chain of one type
+points at, at most 4,096 bytes together. Such a pointer is null in one call of eight. A chain of one type
 ends after its second object, a list's head starts as an empty list, and bytes a string may be read from
-hold a zero. Every other pointer keeps random bytes and leads nowhere. `prove` states no call whose
+hold a zero. Every other pointer keeps random bytes and leads nowhere. In one call of four most bytes of
+the sample memory and of the globals are zero: any bytes hardly ever hold a small count, a false flag or an
+empty list. `prove` states no call whose
 sample memory is over 384 bytes.
 
 `agree --part K/N` compares every Nth function of the file from the Kth on (K from 0) and prints only
@@ -283,18 +285,38 @@ place among the calls of its run, so its counts in parts and in one run need not
 For calls, `agree` renames each call site in the emitted functions to a recorder, which prints the
 callee's arguments, the bytes it wrote into the arenas and its result; the model's imports are answered
 from those records, as the other lane's driver answers them.
+The recorders are put into the file's preprocessed text, where a call written by a macro has a place of
+its own. A variadic callee gets one recorder for each list of argument types it is given. An argument that
+is constant text is recorded by its bytes, the closing zero included.
+
+A record keeps no write to a global. Where a model names globals, each recorder looks at them before and
+after its callee. If the callee changed one, the call is made again with a stand-in for every callee, and a
+stand-in writes nothing. The call's line then carries the word `watched`; without it the kernel lane's judge
+makes no claim for a model that names globals and calls others.
 
 On `tests/c/memory.c`: 14 of 14 functions emitted; 325 calls agree, 0 differ, 11 no claim. On `tests/c/calls.c`: 6 of 6 emitted, 144 calls agree, 0 differ (in 8 of them a stand-in answers for `report`, which is only declared); swapped arguments and a stale
 memory after a call are each seen as differ. A function no unit here defines gets a stand-in. It
 answers with a value chosen by its name and the call's number (an integer, 0 or 1 for a `_Bool`, a null
-pointer), writes nothing, and the record says `stub`; the model is told the same answer. Such a call
+pointer), writes nothing but a local its caller never set, and the record says `stub`; the model is told the same answer. Such a call
 tests the caller given that answer, not the callee, and `agree` counts these calls apart. A callee that
 never returns, or whose result is not one value, still ends the call: no claim.
 When a call ends the process other than by an illegal instruction, it is made once more with a
 stand-in answering for every recorded callee: a callee that only a kernel can run says nothing about
 its caller. A caller that crashes by itself stays no claim. A `_Bool` read from memory whose byte is neither 0 nor 1 gives the model no answer, so that call is no claim: the
-samples keep such a byte to 0 or 1 only where the pointer's type says it is a `_Bool`, and C gives any other byte no meaning. A pointer read from the sample memory leads
-nowhere; one that is passed on is recorded by its value.
+samples keep such a byte to 0 or 1 only where the pointer's type says it is a `_Bool`, and C gives any other byte no meaning. A pointer read from the sample memory, or
+from a global the model names, leads nowhere; one that is passed on is recorded by its value, and so is one
+into such a global, whose address the model is given.
+A call in which the original crashes is never compared. It is counted (`crashed`), and its line says where the
+crash was: `fault:null`, `fault:wild` (random bytes taken for a pointer), `fault:denied` or `fault:unmapped`, with
+the address. A unit whose own command lacks `-fno-delete-null-pointer-checks`, as a program that helps build
+the kernel does, is compiled here with it, and the output says so: without it the compiler may drop a write
+through a null pointer, which C leaves undefined, and the original returns where the model carries the write out.
+
+In one call of four most sample bytes are zero, and there every pointer in a global a model names is null: a
+list that is empty. A pointer argument the function moves back from (`argv--`) has 64 bytes of memory in
+front, given in the call's line as `pre:ADDRESS:BEFORE:AFTER`. Constant text a caller chose among is recorded by
+its bytes where the callee takes constant characters.
+
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
 recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the
@@ -302,7 +324,10 @@ model's call is matched by those bytes at its own argument and given those write
 lane's driver does. The span runs from the pointer to the end of the local object the call site took
 it from, so an array passed as a pointer and a byte pointer into a local are covered; where the call
 site names no local, it is one object of the pointed-at type, and a byte or void pointer then claims
-nothing. A span holding a byte the model never wrote is no claim.
+nothing. The stack is marked before the call, so a local the function never set is known by its marks
+and recorded as `__`: a byte neither side set is the same question, and one that only one side set is no
+claim. Where a stand-in is given such a place it leaves something there, shown in the record, as the
+callee it stands for would. This is taken by aligned fours: a smaller local never set stays no claim.
 
 A loop is its own definition, as the other lane writes one: it takes the memory and each local set
 where the loop starts, matches on the fuel first (one unit a turn; out of fuel is no claim), and
@@ -322,8 +347,8 @@ added for a static one), as the other lane names it. Constant data the file stat
 global with a value the lift works out, or a string literal) is stored before the body runs at an
 address made up from 0x100000000000, 16-aligned, never the same twice. A record lists each global
 under "globals". In the checker, each writable global is filled with seeded bytes before the call
-and read back after; a call returning an address of placed data is no claim, since the original's
-address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim.
+and read back after; a returned address of placed data is compared by the text at it where the
+function returns characters, and is no claim otherwise, since the original's address is elsewhere. On `tests/c/globals.c`: 7 of 7 emitted, 144 agree, 0 differ, 24 no claim.
 
 A switch is a chain of tests on its value: each case runs from its label to the end of the body,
 falling through, then what follows the switch; `break` goes there and `continue` to the loop around

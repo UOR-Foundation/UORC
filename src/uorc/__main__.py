@@ -160,6 +160,8 @@ def main(argv):
         try:
             if "--cmd" in opts:
                 compiler, flags, source = signatures.read_command(opts["--cmd"])
+                if agree.null_kept_added(flags):
+                    print(f"the original is compiled with {agree.NULL_KEPT}, which this unit's own command does not have")
                 rows = agree.check(source, opts.get("--root") or ".", calls=opts.get("--calls"), compiler=compiler, flags=flags, part=part)
             else:
                 rows = agree.check(rest[0].replace("\\", "/"), opts.get("--root") or ".", calls=opts.get("--calls"), part=part)
@@ -167,7 +169,7 @@ def main(argv):
             print(f"refused: {r}", file=sys.stderr)
             return 1
         for r in rows:
-            print(f"{r['name']}: " + (f"agree {r['agree']}, differ {r['differ']}, no claim {r['no_claim']}" + (f" ({r['stubbed']} reached a stub)" if r.get("stubbed") else "") + (f" ({r['stood']} with a stand-in's answer)" if r.get("stood") else "") if r["verdict"] == "emitted" else f"refused, {r['cause']}"))
+            print(f"{r['name']}: " + (f"agree {r['agree']}, differ {r['differ']}, no claim {r['no_claim']}" + (f" ({r['stubbed']} reached a stub)" if r.get("stubbed") else "") + (f" ({r['stood']} with a stand-in's answer)" if r.get("stood") else "") + (f" ({r['crashed']} crashed in the original)" if r.get("crashed") else "") if r["verdict"] == "emitted" else f"refused, {r['cause']}"))
         differ = sum(r["differ"] for r in rows)
         print(f"{sum(r['verdict'] == 'emitted' for r in rows)} of {len(rows)} functions emitted; calls: agree {sum(r['agree'] for r in rows)}, "
               f"differ {differ}, no claim {sum(r['no_claim'] for r in rows)}")

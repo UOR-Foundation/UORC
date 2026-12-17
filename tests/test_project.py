@@ -27,7 +27,7 @@ class Project(unittest.TestCase):
             code, said = self.run_project(str(src), "--out", str(dest))
             self.assertEqual(code, 0, said)
             frontier = (dest / "frontier.toml").read_text(encoding="utf-8")
-            self.assertIn("lifted = 86", frontier)
+            self.assertIn("lifted = 88", frontier)
             self.assertIn('[[refused]]\nfunction = "last_positive"\nsource = "loops_refused.c"\ncause = "read of a local before it is set"', frontier)
             self.assertIn('definition = "k_sum_to_u', frontier)
             self.assertIn("is the current projection", self.run_project(str(src), "--out", str(dest), "--check")[1])

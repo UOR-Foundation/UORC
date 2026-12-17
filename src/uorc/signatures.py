@@ -259,7 +259,7 @@ def layouts(text, types, unnamed, tagged=None):
     """clang's record layouts, each as its fields with offsets in bits; nested members keep the whole path as their name.
     tagged: a typedef of a struct with no tag, by its name, to that struct's name ("struct counter_t"): laid out late,
     clang prints such a struct under the typedef's name alone."""
-    out = {}
+    out, unlike = {}, set()
     for block in text.split("*** Dumping AST Record Layout")[1:]:
         lines = [re.match(r"\s*(\d+)(?::(\d*)-(\d*))?\s\|\s( *)(.*)$", ln) for ln in block.splitlines()]
         lines = [m for m in lines if m]
@@ -286,7 +286,11 @@ def layouts(text, types, unnamed, tagged=None):
                            "offset_bits": 8 * int(ln.group(1)) + (int(bit) if bit else 0),
                            "bits": (int(last) - int(bit) + 1) if bit and last else 0 if bit is not None else d["bits"],
                            "signed": d["signed"], "bit_field": bit is not None})
-        out[name] = {"row": "struct", "name": name, "size_bits": 8 * int(size.group(1)), "align_bits": 8 * int(size.group(2)), "fields": fields}
+        row = {"row": "struct", "name": name, "size_bits": 8 * int(size.group(1)), "align_bits": 8 * int(size.group(2)), "fields": fields}
+        if out.setdefault(name, row) != row:
+            unlike.add(name)
+    for name in unlike:   # two functions may each declare a struct of one name: clang's name does not say which is meant, so neither is stated
+        del out[name]
     return out
 
 
@@ -325,7 +329,8 @@ def record_layouts(compiler, flags, source, cwd, names, types, unnamed, tagged):
     kernel writes them, is printed unpacked, and sizeof in the same unit is then wrong too (clang 22.1.8,
     measured; tests/c/packed.c). Here the unit is included whole and each record is then asked for its
     size, which lays it out as written."""
-    tail = "".join(f"typedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
+    # a record's name may also be a macro's, which would be written out in its place
+    tail = "".join(f"#undef {n.split()[-1]}\ntypedef char uorc_layout_{i}[sizeof({n})];\n" for i, n in enumerate(sorted(names)))
     text = '#include "' + str(source).replace("\\", "/") + '"\n' + tail
     dump = run(compiler, flags + ["-w", "-fsyntax-only", "-Xclang", "-fdump-record-layouts", "-x", "c", "-"], cwd, stdin=text.encode())
     return ByPlace(layouts(dump, types, unnamed, tagged))

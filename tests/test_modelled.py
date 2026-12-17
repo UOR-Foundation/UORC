@@ -228,6 +228,47 @@ class Agree(unittest.TestCase):
         rows = self.judged("int second(const int *p)\n{\n\tint a = *p++;\n\n\treturn a - *p;\n}\n")
         self.assertEqual((rows["second"]["verdict"], rows["second"]["differ"], rows["second"]["agree"]), ("emitted", 0, 24))
 
+    def test_a_callee_that_writes_over_the_harness_is_not_believed(self):
+        # among the samples of n are 2^64 - 1 and 2^64 - 2: memcpy may return from them, having written far past the arena
+        rows = self.judged("void *memcpy(void *to, const void *from, unsigned long n);\n"
+                           "struct part { unsigned long count; unsigned char bytes[64]; };\n\n"
+                           "void append(struct part *p, const unsigned char *from, unsigned long n)\n{\n"
+                           "\tmemcpy(&p->bytes[p->count % 64], from, n);\n\tp->count += n;\n}\n")
+        self.assertEqual((rows["append"]["verdict"], rows["append"]["differ"]), ("emitted", 0))
+        self.assertGreater(rows["append"]["agree"], 0)
+
+    def test_the_functions_own_name_as_an_argument_is_recorded(self):
+        rows = self.judged("__attribute__((noinline)) static int trace(int line, const char *name)\n{\n\treturn line + name[0];\n}\n\n"
+                           "int traced(int x)\n{\n\treturn trace(x, __func__);\n}\n")
+        self.assertEqual((rows["traced"]["differ"], rows["traced"]["agree"]), (0, 24))
+
+    def test_a_register_local_passed_to_a_callee(self):
+        rows = self.judged("__attribute__((noinline)) static int first(const int *p)\n{\n\treturn p[0];\n}\n\n"
+                           "int through(const int *p)\n{\n\tregister const int *q = p;\n\n\treturn first(q);\n}\n")
+        self.assertEqual((rows["through"]["differ"], rows["through"]["agree"]), (0, 24))
+
+    def test_two_local_structs_of_one_name_are_refused_not_guessed(self):
+        text = ("__attribute__((noinline)) static int use(int *p)\n{\n\treturn p[0];\n}\n\n"
+                "int wide(int x)\n{\n\tstruct rec { int a; long b[3]; } r = { .a = x };\n\n\treturn use(&r.a) + sizeof(r);\n}\n\n"
+                "int narrow(int x)\n{\n\tstruct rec { int a; } r = { .a = x };\n\n\treturn use(&r.a);\n}\n")
+        rows = self.judged(text)
+        for name in ("wide", "narrow"):
+            self.assertNotEqual(rows[name]["verdict"], "emitted", name)
+
+    def test_a_callees_own_calls_are_not_recorded(self):
+        # log is given a pointer whose length nothing states, which no record can hold; only middle calls it, and outer asks middle alone
+        rows = self.judged("__attribute__((noinline)) static int log(const char *s)\n{\n\treturn *s != 0;\n}\n\n"
+                           "__attribute__((noinline)) static int middle(int x)\n{\n\tchar *s = (char *)&x;\n\n\treturn log(s) + x;\n}\n\n"
+                           "int outer(int x)\n{\n\treturn middle(x) * 2;\n}\n")
+        self.assertEqual((rows["outer"]["differ"], rows["outer"]["agree"]), (0, 24))
+
+    def test_a_callee_given_a_struct_over_4096_bytes_is_recorded_whole(self):
+        rows = self.judged("struct big { int n[1500]; };\nstatic struct big held;\n\n"
+                           "__attribute__((noinline)) static struct big *where(void)\n{\n\treturn &held;\n}\n\n"
+                           "__attribute__((noinline)) static void put(struct big *b, int at, int x)\n{\n\tb->n[at & 1023] += x;\n}\n\n"
+                           "void put_held(int at, int x)\n{\n\tput(where(), at, x);\n}\n")
+        self.assertEqual((rows["put_held"]["verdict"], rows["put_held"]["differ"]), ("emitted", 0))
+
     def test_frames_agree_and_a_read_before_a_write_is_no_claim(self):
         rows = {r["name"]: r for r in agree.check("tests/c/frame.c", str(ROOT))}
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
@@ -236,7 +277,7 @@ class Agree(unittest.TestCase):
         self.assertGreater(rows["half_set"]["no_claim"], 0)    # a[1] read before it is set
         self.assertEqual(rows["twice"]["agree"], 24)          # a callee given the frame's address: matched by the bytes behind it
         self.assertEqual(rows["byte_buffer"]["agree"], 24)    # a byte pointer into a local array: spanned to the array's end
-        self.assertEqual(rows["sum_filled"]["no_claim"], 24)  # an out-array never written by the caller: nothing to match by
+        self.assertGreater(rows["sum_filled"]["agree"], 12)   # an out-array never written by the caller: both left it unset
 
     def judged(self, text, **kw):
         import tempfile
@@ -262,6 +303,139 @@ class Agree(unittest.TestCase):
             self.assertGreater(rows[name]["no_claim"], 0, name)
         rows = self.judged(text, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
         self.assertGreater(rows["hold"]["differ"], 0)   # a wrong value beside the address is still seen
+
+    PLACES = ("int ask(int n, int *out);\nint find(int n, int **out);\n"
+              "int asked(int n)\n{\n\tint got;\n\n\task(n, &got);\n\treturn got + 1234567;\n}\n"
+              "int found(int n)\n{\n\tint *got;\n\n\tfind(n, &got);\n\treturn got ? n : 5;\n}\n")
+
+    def test_a_place_the_caller_never_set_is_filled_by_the_stand_in(self):
+        rows = self.counted(self.PLACES)
+        self.assertGreater(rows["asked"]["agree"], 12)
+        self.assertEqual(rows["found"]["agree"], 24)   # also where a byte of the pointer left is like the mark it lies on
+        many = self.judged(self.PLACES, vectors=2000)["found"]   # without that, a few of so many calls make no claim
+        self.assertEqual((many["agree"], many["no_claim"]), (2000, 0))
+        rows = self.judged(self.PLACES, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
+        self.assertGreater(rows["asked"]["differ"], 12)
+
+    def test_a_byte_only_one_side_set_is_no_claim(self):
+        asked = agree.Imp("imp:f:stub:*____05,0,0,0,0,0:a0+0=0708:9")
+        self.assertEqual(asked.args[0], [None, None, 5])
+
+        def answer(memory):
+            call = agree.imports_for([asked], [0] * 6, [("f", 1, None)])[modelled.import_id("f")](memory)
+            for a in (100, 0, 0, 0, 0, 0):
+                call = call(a)
+            return call
+        self.assertEqual(answer({102: 5}), ("Option.some", ("Ran.returned", {100: 7, 101: 8, 102: 5}, 9)))
+        self.assertEqual(answer({100: 0, 102: 5}), ("Option.none",))   # the model set what the original did not
+        self.assertEqual(answer({}), ("Option.none",))                 # the original set what the model did not
+        self.assertEqual(answer({102: 6}), ("Option.some", ("Ran.trapped",)))
+
+    def test_returned_text_is_compared_by_its_bytes(self):
+        text = "const char *parity(int n)\n{\n\treturn n & 1 ? \"odd\" : \"even\";\n}\n"
+        self.assertEqual(self.counted(text)["parity"]["agree"], 24)
+        rows = self.judged(text, change=lambda t: t.replace("(6579311 : UInt64)", "(6579310 : UInt64)"))   # "odd" misspelled
+        self.assertGreater(rows["parity"]["differ"], 0)
+
+    def test_text_a_caller_chose_is_recorded_by_its_bytes(self):
+        text = ("int put_text(char *to, const char *form, ...);\n"
+                "int show(char *to, int n)\n{\n\tconst char *where = \"low\";\n\n\tif (n & 1)\n\t\twhere = \"top\";\n\treturn put_text(to, \"%s\\n\", where);\n}\n")
+        self.assertEqual(self.counted(text)["show"]["agree"], 24)
+        rows = self.judged(text, change=lambda t: t.replace("(7368564 : UInt64)", "(7368565 : UInt64)"))   # "top" misspelled
+        self.assertGreater(rows["show"]["differ"], 0)
+
+    BACK = "void let_go(const void *);\nvoid argv_free(char **argv)\n{\n\targv--;\n\tlet_go(argv[0]);\n\tlet_go(argv);\n}\n"
+
+    def test_a_pointer_the_function_moves_back_from_has_memory_in_front(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self.judged(self.BACK, calls=tmp)
+            lines = (pathlib.Path(tmp) / "argv_free.calls").read_text().splitlines()
+        self.assertEqual(rows["argv_free"]["agree"], 24)
+        self.assertTrue(all(len(next(w for w in ln.split() if w.startswith("pre:")).split(":")[2]) == 2 * agree.AHEAD for ln in lines))
+        rows = self.judged(self.BACK, change=lambda t: t.replace("(kSub r0 (8 : UInt64))", "(kSub r0 (16 : UInt64))"))
+        self.assertEqual(rows["argv_free"]["differ"], 24)
+
+    LISTS = ("struct range { struct range *next; };\nstruct range *lists[2];\nvoid drop(struct range *);\n"
+             "void drop_all(void)\n{\n\tfor (int i = 0; i < 2; i++) {\n\t\tstruct range *next = lists[i];\n\n\t\twhile (next) {\n\t\t\tstruct range *r = next;\n\n"
+             "\t\t\tnext = r->next;\n\t\t\tdrop(r);\n\t\t}\n\t\tlists[i] = 0;\n\t}\n}\n")
+
+    def test_a_list_in_a_global_is_empty_in_the_quiet_calls(self):
+        row = self.counted(self.LISTS)["drop_all"]
+        self.assertEqual((row["agree"], row["no_claim"], row["crashed"]), (6, 18, 18))
+
+    def test_a_crash_is_counted_and_says_where(self):
+        import collections
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self.judged("int *where;\nint read_it(void)\n{\n\treturn *where;\n}\nint plain(int n)\n{\n\treturn n ^ 1;\n}\n", calls=tmp)
+            lines = (pathlib.Path(tmp) / "read_it.calls").read_text().splitlines()
+        self.assertEqual((rows["read_it"]["crashed"], rows["read_it"]["no_claim"], rows["plain"]["crashed"]), (24, 24, 0))
+        kinds = collections.Counter(w.split(":")[1] for ln in lines for w in ln.split() if w.startswith("fault:"))
+        self.assertEqual(kinds, {"null": 6, "wild": 18})
+
+    def test_no_sampled_pointer_leads_into_the_harness(self):
+        # at 1016 in call 7 of the tenth function of a file: acpi_device_del called it, and the harness's own code ran
+        for seed in range(3, 4000, 4):
+            held = agree.fill(seed, 1024)
+            self.assertFalse([i for i in range(0, 1024, 8) if 0x400000 <= int.from_bytes(bytes(held[i:i + 8]), "little") < 0x1000000], seed)
+        self.assertEqual(int.from_bytes(bytes(agree.fill(9 * 24 + 7, 1024)[1016:]), "little"), 0x7F456700)
+
+    def test_what_a_crash_printed_is_read(self):
+        self.assertEqual([agree.fault_word(t) for t in (" fault:128:0 !stopped!11", "imp:f:real:0, fault:1:10 !stopped!11", " fault:2:401000 ",
+                                                        " fault:1:7f0000001000 ", "!stopped!11")],
+                         ["wild:0", "null:10", "denied:401000", "unmapped:7f0000001000", None])
+        ended = agree.Crash("11")
+        ended.fault = "null:8"
+        line = agree.calls_line([4096 + 64], [(64, 4)], 4096, list(range(68)), None, None, ended)
+        self.assertEqual(line.split()[4], "trap:segv")
+        self.assertEqual(line.split()[-2:], [f"pre:1000:{bytes(range(64)).hex()}:{bytes(range(64)).hex()}", "fault:null:8"])
+
+    # a program that helps the build has no -fno-delete-null-pointer-checks: the write below may be dropped, as it is
+    # in yy_switch_to_buffer of scripts/kconfig, and the original then returns where the model writes
+    SWITCH = ("struct buffer { int held; };\nstruct buffer **stack;\nint switched;\n"
+              "void switch_to(struct buffer *to, int go)\n{\n\tif (!(go & 1)) {\n\t\tswitched = 1234567;\n\t\treturn;\n\t}\n"
+              "\tif (!(stack ? stack[0] : 0)) {\n\t\tstack[0] = to;\n\t\tswitched = 1;\n\t}\n}\n")
+
+    def under_flags(self, text, *more, **kw):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "helper.c").write_text(text)
+            return {r["name"]: r for r in agree.check("helper.c", tmp, compiler="clang", flags=["-std=gnu11", "-O2", *more], **kw)}
+
+    def test_a_write_through_null_crashes_a_helper_program_and_claims_nothing(self):
+        row = self.under_flags(self.SWITCH)["switch_to"]
+        self.assertEqual(row["differ"], 0)
+        self.assertGreater(row["agree"], 0)
+        self.assertGreater(row["crashed"], 0)
+
+    def test_a_local_the_kernel_would_fill_with_zeros_is_still_known_as_unset(self):
+        # CONFIG_INIT_STACK_ALL_ZERO, which Linux takes by itself where clang has the flag
+        text = "int ask(int *out);\nint asked(int n)\n{\n\tint v;\n\n\task(&v);\n\treturn v ^ n ^ 1234567;\n}\n"
+        row = self.under_flags(text, "-ftrivial-auto-var-init=zero")["asked"]
+        self.assertEqual((row["agree"], row["differ"]), (24, 0))
+        row = self.under_flags(text, "-ftrivial-auto-var-init=zero", change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["asked"]
+        self.assertEqual(row["differ"], 24)
+
+    def test_the_gaps_of_a_struct_its_function_filled_in_hold_zeros(self):
+        # as Linux builds it: virtio_transport_connect hands such a struct on
+        text = ("struct info { char op; long at; char last; };\nint ready(int n);\nint send(struct info *info);\n"
+                "int sent(int n)\n{\n\tint other[4], more;\n\tstruct info info = { .op = 3, .at = ready(n) };\n\n\treturn send(&info);\n}\n")
+        row = self.under_flags(text, "-ftrivial-auto-var-init=zero")["sent"]
+        self.assertEqual((row["agree"], row["differ"], row["no_claim"]), (24, 0, 0))
+
+    def test_a_frames_own_address_handed_on_is_no_claim(self):
+        # __bpf_prog_run32 hands on registers, one of which points at its stack
+        row = self.under_flags("int run(long *regs);\nint self(int n)\n{\n\tlong regs[2];\n\n\tregs[0] = n;\n\tregs[1] = (long)&regs[0];\n\treturn run(regs);\n}\n")["self"]
+        self.assertEqual((row["verdict"], row["agree"], row["differ"], row["no_claim"]), ("emitted", 0, 0, 24))
+
+    def test_a_planted_defect_in_a_helper_program_is_seen(self):
+        row = self.under_flags(self.SWITCH, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["switch_to"]
+        self.assertGreater(row["differ"], 0)
+
+    def test_the_flag_is_added_only_where_the_unit_lacks_it(self):
+        for flags, added in ((["-O2"], True), (["-O2", agree.NULL_KEPT], False), ([agree.NULL_KEPT, "-fdelete-null-pointer-checks"], True)):
+            self.assertEqual((agree.null_kept_added(flags), agree.harness_flags(flags, "a/b.c").count(agree.NULL_KEPT)), (added, 1 + (len(flags) == 2 and added and agree.NULL_KEPT in flags)))
 
     def counted(self, text):
         """Each function's calls add up: the harness compiled, ran, and every call was read."""
@@ -325,6 +499,53 @@ class Agree(unittest.TestCase):
         for was, now, name in ((8, 0, "give"), (16, 8, "deep")):
             rows = self.judged(self.NOWHERE, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
             self.assertGreater(rows[name]["differ"], 0, name)
+
+    # what a recorder could not write down, or a call could not reach: a text beside another call, a global and what one
+    # holds, a table behind a large struct, a callee that ends in an illegal instruction
+    REACHED = ("struct none { };\nstruct pair { long a; void *lock; };\nstruct ops { void *before[90]; void *get; };\n"
+               "struct device { char pad[1400]; struct ops *ops; char more[900]; };\nstruct request { struct device *dev; };\n"
+               "const char *name(int n);\nvoid show(const char *fmt, const char *what);\nvoid drop(void *p);\nvoid enter(struct none *p);\n"
+               "struct pair held;\nstruct none gate;\nstatic long table[4];\n"
+               "int beside(int n)\n{\n\tshow(\"%s\", name(n));\n\treturn n ^ 1;\n}\n"
+               "int release(int n)\n{\n\tdrop(held.lock);\n\treturn n ^ 1;\n}\n"
+               "int placed(int n)\n{\n\tdrop(&table[2]);\n\treturn table[1] ? n ^ 1 : n;\n}\n"
+               "int pass(int n)\n{\n\tenter(&gate);\n\treturn n ^ 1;\n}\n"
+               "int can(struct request *r)\n{\n\treturn r->dev->ops->get ? 1 : -95;\n}\n"
+               "static __attribute__((noinline)) int bug(int n)\n{\n\t__asm__ volatile(\"ud2\");\n\treturn n;\n}\n"
+               "int past(int n)\n{\n\tint a = bug(n);\n\n\treturn a < 0 ? n : a + 12345;\n}\n")
+
+    def test_what_a_call_passes_on_is_compared(self):
+        rows = self.judged(self.REACHED)   # bug is inline assembly: only its caller has a model
+        self.assertEqual({name: rows[name]["agree"] for name in ("beside", "release", "placed", "pass", "past")},
+                         {"beside": 24, "release": 24, "placed": 24, "pass": 24, "past": 24})
+        self.assertGreater(rows["can"]["agree"], 12)   # a null pointer on the way ends the other calls
+
+    def test_a_planted_defect_in_what_a_call_passes_on_is_seen(self):
+        for was, now, name in ((29477, 29478, "beside"), (8, 0, "release"), (2, 3, "placed"), (720, 712, "can"), (12345, 12346, "past")):
+            rows = self.judged(self.REACHED, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
+            self.assertGreater(rows[name]["differ"], 0, name)
+
+    def test_a_unit_that_names_what_the_c_library_holds_does_not_change_the_harness(self):
+        # the unit's malloc, stderr and the rest are stood in for; the harness's own printf still needs the library's
+        file = "struct file;\nextern struct file *stderr, *stdout, *stdin;\n"
+        uses = {"stderr": "put(stderr);", "stdout": "put(stdout);", "malloc": "malloc(n);", "free": "free(0);", "exit": "if (n == 5) exit(n);",
+                "strcmp": "strcmp(0, 0);", "strlen": "strlen(0);", "fopen": "fopen(0, 0);", "fread": "fread(0, 1, 1, 0);",
+                "fclose": "fclose(0);", "rewind": "rewind(0);", "vfprintf": "vfprintf(0, 0);", "strerror": "strerror(n);", "errno": "__errno_location();"}
+        declared = ("int put(struct file *f);\nvoid *malloc(unsigned long n);\nvoid free(void *p);\nvoid __attribute__((noreturn)) exit(int n);\n"
+                    "int strcmp(const char *a, const char *b);\nunsigned long strlen(const char *s);\nstruct file *fopen(const char *n, const char *m);\n"
+                    "unsigned long fread(void *p, unsigned long s, unsigned long n, struct file *f);\nint fclose(struct file *f);\n"
+                    "void rewind(struct file *f);\nint vfprintf(struct file *f, const char *s);\nchar *strerror(int n);\nint *__errno_location(void);\n")
+        for name, use in uses.items():
+            with self.subTest(name=name):
+                rows = self.judged(file + declared + "int tool(int n)\n{\n\t" + use + "\n\treturn n ^ 1;\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n",
+                                   flags=["-std=gnu11", "-fno-builtin"])
+                self.assertEqual((name, rows["next"]["agree"]), (name, 24))
+
+    def test_some_calls_find_mostly_zero_memory(self):
+        rows = self.counted("int at(unsigned int *n, long *where)\n{\n\treturn *n ? *(int *)*where : 7;\n}\n"
+                            "long *list;\nint any(void)\n{\n\treturn list ? (int)*list : 8;\n}\n")
+        self.assertGreater(rows["at"]["agree"], 0)    # a count of nothing; any other leads where no memory is
+        self.assertEqual((agree.fill(3, 64).count(0) > 32, agree.fill(4, 64).count(0) < 8), (True, True))
 
     # memory of the shape the types say: an argument as large as its struct, and behind a pointer in it an object of its type
     SHAPED = ("struct ring { struct ring *next, *prev; };\nstruct part { int a; int b[3]; struct part *more; };\n"
@@ -525,17 +746,22 @@ class KernelUnits(unittest.TestCase):
         self.assertEqual({n: v for n, v in judged.items() if v == (24, 0)},
                          {n: (24, 0) for n in ("bump", "scale", "from_base", "below_zero", "steps",
                                                "counted", "none_given", "five", "use_five", "main",
-                                               "second", "through_helper", "chilly", "tally", "via_fn", "depth")})   # the last five by a stand-in's answers
-        self.assertEqual((judged["drop_pair"], judged["wrap_2"]), ((0, 0), (0, 0)))
+                                               "second", "call_again", "box", "slot_value", "peek_total", "add_total", "after_peek", "depth",
+                                               "through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted", "after_add")})   # these last by a stand-in's answers
+        self.assertEqual(judged["drop_pair"], (0, 0))
         by = {r["name"]: r for r in rows}
         self.assertEqual((by["depth"]["agree"], by["depth"]["stood"]), (24, 6))   # where its stack runs out, a stand-in answers its call to itself
         self.assertEqual((by["down"]["verdict"], by["from_asm"]["verdict"]), ("refused", "refused"))
-        for name in ("through_helper", "chilly", "tally", "via_fn"):   # each calls a function with no body here: a stand-in answers
+        self.assertEqual((by["call_again"]["stood"], by["box"]["stood"]), (0, 0))   # an alias, and a callee with a build-time check: each ran
+        self.assertGreater(by["boxed"]["agree"], 0)   # a function that holds a build-time check itself; where the check would fail, no claim
+        self.assertEqual((by["boxed"]["differ"], by["boxed"]["cause"]), (0, None))
+        self.assertEqual((by["after_add"]["stood"], by["after_peek"]["stood"]), (23, 0))   # only a callee that changes a named global is stood in for: one sample adds 0
+        for name in ("through_helper", "chilly", "tally", "via_fn", "wrap_2", "noted"):   # each calls a function with no body here: a stand-in answers
             self.assertEqual((by[name]["differ"], by[name]["stubbed"]), (0, 0), name)
             self.assertGreater(by[name]["stood"], 0, name)
         causes = {r["name"]: r["cause"] for r in rows}
         self.assertIn("struct", causes["drop_pair"])    # a callee returning a struct: its calls cannot be printed yet
-        self.assertIn("macro", causes["wrap_2"])        # the call is written inside the macro that writes the function
+        self.assertIsNone(causes["wrap_2"])             # the call is written by the macro that writes the function
 
     def test_a_unit_compared_in_parts_is_compared_whole(self):
         import tempfile
@@ -583,6 +809,10 @@ class KernelUnits(unittest.TestCase):
             self.assertEqual(r.stdout.decode(), "".join(t + "\n" for t in emitted).replace("\n", os.linesep))
             lifted = {x["name"]: x for x in json.loads(records.read_text())["lifted"]}
         self.assertEqual(lifted["k_from_base_u0"]["globals"], [{"name": "g_shared_base", "symbol": "shared_base", "unit": None}])
+
+    def test_a_callee_that_compiles_only_inside_its_caller_is_stood_in_for(self):
+        rows = {r["name"]: r for r in self.unit("constasm")}
+        self.assertEqual([(rows[n]["agree"], rows[n]["differ"], rows[n]["stood"]) for n in ("add_four", "twice_here")], [(24, 0, 24), (24, 0, 0)])
 
     def test_an_extern_object_of_a_type_never_completed_gets_raw_storage(self):
         rows = {r["name"]: r for r in self.unit("opaque")}
@@ -727,7 +957,7 @@ class Globals(unittest.TestCase):
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
         for name in ("next_count", "note", "lookup", "first_char", "local_string", "add_counter"):
             self.assertEqual(rows[name]["agree"], 24, name)
-        self.assertEqual(rows["name_of"]["no_claim"], 24)   # an address the model made up: the original's is elsewhere
+        self.assertEqual(rows["name_of"]["agree"], 24)   # an address the model made up: the text at it is compared
 
     def test_planted_defects_are_seen(self):
         import re

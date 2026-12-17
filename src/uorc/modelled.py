@@ -1111,7 +1111,10 @@ def emit(unit, node, index=0):
     name = f"k_{symbol(node['name'])}_u{index}"
     registers = "".join(f", r{i} : UInt64" for i in range(len(fn.parms)))
     callbacks = "(Map UInt64 (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) (Fn (UInt64) UInt64)))))))"
-    BOUNDARIES[name] = sorted(fn.boundaries)
+    most = {}   # one entry a callee: a variadic one called with several counts is matched on the most, the rest being zeros on both sides
+    for callee, count, variadic in fn.boundaries:
+        most[callee] = (callee, max(count, most.get(callee, (0, 0))[1]), variadic)
+    BOUNDARIES[name] = sorted(most.values())
     FRAMED[name] = bool(fn.frame)
     LOOPS[name] = len(fn.loops)
     INDIRECT[name] = fn.indirect
@@ -1260,6 +1263,9 @@ def load(compiler, flags, source, cwd, headers=False):
         elif kind == "FunctionDecl" and not node.get("isImplicit"):
             if signatures.relative(node["_file"], cwd) == main or node["name"] not in decls:
                 decls[node["name"]] = node
+            if any(c.get("kind") == "AliasAttr" for c in node.get("inner", [])):
+                defined.add(node["name"])   # another name of a function defined here: no body of its own, and none missing
+                continue
             if not any(c.get("kind") == "CompoundStmt" for c in node.get("inner", [])):
                 everywhere.add(node["name"])
                 if signatures.relative(node["_file"], cwd) == main:

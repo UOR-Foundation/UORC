@@ -120,3 +120,68 @@ int depth(int x)
 		return 0;
 	return depth(x - 1) + 1;   /* a recorded call to itself: declared before its own definition */
 }
+
+static const char MODNAME[] = "unit";
+
+int noted(int x, long y)
+{
+	if (x > 5)
+		NOTE("x is %d\n", x);   /* two argument lists of one variadic callee, each written by a macro, with constant text */
+	return NOTE("both %d %ld\n", x, y);
+}
+
+static int total;
+
+static int add_total(int x)
+{
+	total += x;
+	return total;
+}
+
+static int peek_total(int x)
+{
+	return total ^ x;
+}
+
+int after_add(int x)
+{
+	int r = add_total(x);
+
+	return r ^ total;   /* the callee changed a global this function reads: compared with a stand-in's answer instead */
+}
+
+int after_peek(int x)
+{
+	total = x;
+	return peek_total(3) + total;   /* the callee changed none: compared with the callee's own answer */
+}
+
+int scale_again(int x) __attribute__((alias("scale")));   /* another name of a function defined here */
+
+int call_again(int x)
+{
+	return scale_again(x) + 1;
+}
+
+static inline int boxed(int x, int n)
+{
+	extern void too_big(void) __attribute__((__error__("n is " "over \"7\"")));
+
+	if (n > 7)
+		too_big();   /* as BUILD_BUG_ON: an error unless the caller's constant shows the call is never made */
+	return x + n;
+}
+
+int box(int x)
+{
+	return boxed(x, 3);
+}
+
+struct slot { int v; };
+
+int slot_value(const struct slot *p)
+{
+	return p->v;
+}
+
+#define slot slots[0]   /* a macro with the name of a struct */
