@@ -395,17 +395,25 @@ class Agree(unittest.TestCase):
               "void switch_to(struct buffer *to, int go)\n{\n\tif (!(go & 1)) {\n\t\tswitched = 1234567;\n\t\treturn;\n\t}\n"
               "\tif (!(stack ? stack[0] : 0)) {\n\t\tstack[0] = to;\n\t\tswitched = 1;\n\t}\n}\n")
 
-    def under_flags(self, text, **kw):
+    def under_flags(self, text, *more, **kw):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / "helper.c").write_text(text)
-            return {r["name"]: r for r in agree.check("helper.c", tmp, compiler="clang", flags=["-std=gnu11", "-O2"], **kw)}
+            return {r["name"]: r for r in agree.check("helper.c", tmp, compiler="clang", flags=["-std=gnu11", "-O2", *more], **kw)}
 
     def test_a_write_through_null_crashes_a_helper_program_and_claims_nothing(self):
         row = self.under_flags(self.SWITCH)["switch_to"]
         self.assertEqual(row["differ"], 0)
         self.assertGreater(row["agree"], 0)
         self.assertGreater(row["crashed"], 0)
+
+    def test_a_local_the_kernel_would_fill_with_zeros_is_still_known_as_unset(self):
+        # CONFIG_INIT_STACK_ALL_ZERO, which Linux takes by itself where clang has the flag
+        text = "int ask(int *out);\nint asked(int n)\n{\n\tint v;\n\n\task(&v);\n\treturn v ^ n ^ 1234567;\n}\n"
+        row = self.under_flags(text, "-ftrivial-auto-var-init=zero")["asked"]
+        self.assertEqual((row["agree"], row["differ"]), (24, 0))
+        row = self.under_flags(text, "-ftrivial-auto-var-init=zero", change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["asked"]
+        self.assertEqual(row["differ"], 24)
 
     def test_a_planted_defect_in_a_helper_program_is_seen(self):
         row = self.under_flags(self.SWITCH, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["switch_to"]

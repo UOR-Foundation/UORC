@@ -28,7 +28,9 @@ FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past the
 # so these go and every -D, -I and -include stays, and the preprocessed text is the kernel's own.
 KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
 KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
-                      "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
+                      "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment",
+                      # zeros in every local its function never set: the model says it is not set, and the record could not
+                      "-ftrivial-auto-var-init", "-enable-trivial-auto-var-init")
 # Linux keeps a write through a null pointer in its own code by this flag. A unit built without it, a program that helps
 # the build among them, may have such a write dropped, as C leaves it undefined; a sample that leads there would then
 # return where the model, which carries the write out, does not agree. With the flag that original crashes: no claim.
