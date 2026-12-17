@@ -372,6 +372,13 @@ class Agree(unittest.TestCase):
         kinds = collections.Counter(w.split(":")[1] for ln in lines for w in ln.split() if w.startswith("fault:"))
         self.assertEqual(kinds, {"null": 6, "wild": 18})
 
+    def test_no_sampled_pointer_leads_into_the_harness(self):
+        # at 1016 in call 7 of the tenth function of a file: acpi_device_del called it, and the harness's own code ran
+        for seed in range(3, 4000, 4):
+            held = agree.fill(seed, 1024)
+            self.assertFalse([i for i in range(0, 1024, 8) if 0x400000 <= int.from_bytes(bytes(held[i:i + 8]), "little") < 0x1000000], seed)
+        self.assertEqual(int.from_bytes(bytes(agree.fill(9 * 24 + 7, 1024)[1016:]), "little"), 0x7F456700)
+
     def test_what_a_crash_printed_is_read(self):
         self.assertEqual([agree.fault_word(t) for t in (" fault:128:0 !stopped!11", "imp:f:real:0, fault:1:10 !stopped!11", " fault:2:401000 ",
                                                         " fault:1:7f0000001000 ", "!stopped!11")],

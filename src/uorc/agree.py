@@ -42,6 +42,7 @@ TEXT_LIMIT = 256   # the bytes of a returned text that are shown, its NUL includ
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
 OBJECT_LIMIT = 65536   # the most bytes of one object behind a pointer that a recorder copies
 MOVED_EXIT = 96   # a callee changed a global the model names: the call is made again with stand-ins
+CRASH_EXIT = 128   # and the signal: the exit status of a call that crashed
 STUB, STUB_EXIT = "stub", 97   # a call that reached a function the harness only stubs; the exit status that says so
 ANSWERS = {"int": 1, "_Bool": 2, "ptr": 3, "void": 3}   # what a stand-in answers, by its result's kind; see uorc_stand
 OPAQUE = 4096   # bytes of storage for an extern object whose type the unit never completes
@@ -652,6 +653,9 @@ def fill(seed, size=ARENA * SLOTS):
     for _ in range(size):
         x = (x * 1103515245 + 12345) & 0xFFFFFFFF
         out.append(0 if seed % 4 == 3 and x >> 29 else (x >> 16) & 0xFF)
+    for i in range(0, size - 7, 8):   # as uorc_far: no address of the harness itself
+        if out[i + 2] >= 0x40 and not any(out[i + 3:i + 8]):
+            out[i + 3] = 0x7F
     return out
 
 
@@ -913,11 +917,19 @@ static void uorc_ptr_writes(int k, const unsigned char *was, const volatile unsi
 		while (i < n && now[i] != was[i]) uorc_printf("%02x", now[i++]);
 	}}
 }}
+/* No eight bytes hold an address of this program itself, as a few of a quiet call would: a call through such a pointer runs the
+   harness's own code, and returns. Linked at 4 MB, it is below 16 MB; a number there is moved far above. The same rule as in fill. */
+static void uorc_far(unsigned char *p, int n)
+{{
+	for (int i = 0; i + 8 <= n; i += 8)
+		if (p[i + 2] >= 0x40 && !(p[i + 3] | p[i + 4] | p[i + 5] | p[i + 6] | p[i + 7])) ((volatile unsigned char *)p)[i + 3] = 0x7f;
+}}
 static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
 {{
 	unsigned x = seed * 2654435761u + 777u;
 	if (!writable) return;
 	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = uorc_seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
+	uorc_far(p, n);
 }}
 static void uorc_low(unsigned char *p, const int *at, int n)
 {{
@@ -951,6 +963,7 @@ static void uorc_fill(unsigned seed, int used)
 	uorc_seed = seed;
 	uorc_used = used;
 	for (int i = 0; i < used; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[i] = seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
+	uorc_far(uorc_arena, used);
 }}
 /* Constant text a function returned: the model places its own elsewhere, so it is shown by its bytes up to the NUL. */
 static void uorc_show_text(const unsigned char *p)
@@ -988,12 +1001,13 @@ __attribute__((used)) unsigned long long uorc_stand(const char *name, int answer
 	uorc_fflush(0);
 	uorc_exit({STUB_EXIT});
 }}
-/* A crash says where before it ends the call, on a stack of its own, since the call's may be what ran out. The handler
-   is taken once: the instruction is met again, and the signal ends the process as it would have. */
+/* A crash says where, and ends the call, on a stack of its own, since the call's may be what ran out. It must not return:
+   printing may have the heap grow over the address, and the call would then go on as if nothing had happened. */
 static void uorc_crashed(int signal, const void *info, void *context)
 {{
 	uorc_printf(" fault:%d:%llx ", *(const int *)((const char *)info + 8), (unsigned long long)*(const unsigned long *)((const char *)info + 16));
 	uorc_fflush(0);
+	uorc_exit({CRASH_EXIT} + signal);
 }}
 static void uorc_catch(void)
 {{
@@ -1028,6 +1042,8 @@ again:
 	}}
 	if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {STUB_EXIT}) {{ uorc_printf("!stopped!stub\\n"); uorc_fflush(0); }}
 	else if (status != 0 && (status & 127) == 0 && ((status >> 8) & 255) == {TIME_EXIT}) {{ uorc_printf("!stopped!time\\n"); uorc_fflush(0); }}
+	else if ((status & 127) == 0 && (((status >> 8) & 255) == {CRASH_EXIT} + 11 || ((status >> 8) & 255) == {CRASH_EXIT} + 7)) {{
+		uorc_printf("!stopped!%d\\n", ((status >> 8) & 255) - {CRASH_EXIT}); uorc_fflush(0); }}
 	else if (status != 0) {{ uorc_printf("!stopped!%d\\n", status & 127); uorc_fflush(0); }}   /* the call ended the process: a trap, as on a division by zero */
 	return 0;
 }}
