@@ -857,8 +857,8 @@ int main(void)
 {{
 	uorc_prctl(4, 0, 0, 0, 0);   /* PR_SET_DUMPABLE off: a call that crashes is expected, and a core dump of each takes most of the time */
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
-    storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" if complete.get(w, True) else
-                      f'__asm__(".pushsection .bss\\n.weak {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'
+    storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" + f'__asm__(".hidden {w}");\n' if complete.get(w, True) else
+                      f'__asm__(".pushsection .bss\\n.weak {w}\\n.hidden {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'   # hidden: libc keeps its own stdout, which printf needs
                       for w in sorted(weak)).encode()   # a type the unit never completes has no C definition: raw storage stands in
     harness = (b"#define main uorc_original_main\nstatic int uorc_site(void);\nstatic int uorc_span(int, const unsigned char *, unsigned long);\nstatic int uorc_text(int, unsigned long);\n"
                b"#line 1 \"original.c\"\n" + source + b"\n" + storage + driver)

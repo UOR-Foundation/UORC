@@ -392,6 +392,22 @@ class Agree(unittest.TestCase):
             rows = self.judged(self.REACHED, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
             self.assertGreater(rows[name]["differ"], 0, name)
 
+    def test_a_unit_that_names_what_the_c_library_holds_does_not_change_the_harness(self):
+        # the unit's malloc, stderr and the rest are stood in for; the harness's own printf still needs the library's
+        file = "struct file;\nextern struct file *stderr, *stdout, *stdin;\n"
+        uses = {"stderr": "put(stderr);", "stdout": "put(stdout);", "malloc": "malloc(n);", "free": "free(0);", "exit": "if (n == 5) exit(n);",
+                "strcmp": "strcmp(0, 0);", "strlen": "strlen(0);", "fopen": "fopen(0, 0);", "fread": "fread(0, 1, 1, 0);",
+                "fclose": "fclose(0);", "rewind": "rewind(0);", "vfprintf": "vfprintf(0, 0);", "strerror": "strerror(n);", "errno": "__errno_location();"}
+        declared = ("int put(struct file *f);\nvoid *malloc(unsigned long n);\nvoid free(void *p);\nvoid __attribute__((noreturn)) exit(int n);\n"
+                    "int strcmp(const char *a, const char *b);\nunsigned long strlen(const char *s);\nstruct file *fopen(const char *n, const char *m);\n"
+                    "unsigned long fread(void *p, unsigned long s, unsigned long n, struct file *f);\nint fclose(struct file *f);\n"
+                    "void rewind(struct file *f);\nint vfprintf(struct file *f, const char *s);\nchar *strerror(int n);\nint *__errno_location(void);\n")
+        for name, use in uses.items():
+            with self.subTest(name=name):
+                rows = self.judged(file + declared + "int tool(int n)\n{\n\t" + use + "\n\treturn n ^ 1;\n}\nint next(int n)\n{\n\treturn n ^ 1;\n}\n",
+                                   flags=["-std=gnu11", "-fno-builtin"])
+                self.assertEqual((name, rows["next"]["agree"]), (name, 24))
+
     def test_some_calls_find_mostly_zero_memory(self):
         rows = self.counted("int at(unsigned int *n, long *where)\n{\n\treturn *n ? *(int *)*where : 7;\n}\n"
                             "long *list;\nint any(void)\n{\n\treturn list ? (int)*list : 8;\n}\n")
