@@ -230,7 +230,9 @@ class Function:
         self.unit, self.node, self.count = unit, node, 0
         self.parms = [n for n in node.get("inner", []) if n.get("kind") == "ParmVarDecl"]
         self.body = next(n for n in node["inner"] if n.get("kind") == "CompoundStmt")
-        self.result = unit.type(unit.types.result(node["type"]["qualType"])["c_type"])
+        # a function first declared through a typedef of its type (`extern handler_fn name;`) has that typedef's name as
+        # its type, with no result to read in it: the type behind the name is the one that says what comes back
+        self.result = unit.type(unit.types.result(node["type"].get("desugaredQualType") or node["type"]["qualType"])["c_type"])
         self.size, self.boundaries, self.frame = 0, set(), {}
         self.fuel, self.loops, self.owner = "fuel", {}, {}
         self.labels, self.passed = {}, []   # a label of an open block: what follows it; the labels the path is past
@@ -633,7 +635,11 @@ class Function:
             return at, t
         if t.kind not in ("int", "ptr"):
             raise Refuse("struct or union value")
-        return cx.some(f"(kLoad{t.bits // 8} {cx.memory} {at})"), t
+        value = cx.some(f"(kLoad{t.bits // 8} {cx.memory} {at})")
+        if t.name == "_Bool":
+            # C gives a _Bool byte other than 0 or 1 no meaning, and a compiler may test it either way: no answer, so no claim
+            cx.guard(f"(prim less_than {value} {lit(2)} : Bool)")
+        return value, t
 
     def write(self, where, term, cx):
         kind, at, t = where
@@ -898,7 +904,10 @@ class Function:
                 if init:
                     self.initialize(self.frame[d["id"]], t, init, cx)
                 continue
-            cx.env = {**cx.env, d["id"]: ((cx.let(self.expr(init, cx)[0]) if init else None), t)}
+            # the initializer first, then the locals as it left them: `char c = *p++;` moves p, and locals read before
+            # the initializer ran would put the old p back
+            value = cx.let(self.expr(init, cx)[0]) if init else None
+            cx.env = {**cx.env, d["id"]: (value, t)}
 
     def statement_value(self, e, t, cx):
         """A GNU statement expression: its statements run in order, straight through; its value is the last one's."""
