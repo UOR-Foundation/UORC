@@ -311,7 +311,9 @@ class Agree(unittest.TestCase):
     def test_a_place_the_caller_never_set_is_filled_by_the_stand_in(self):
         rows = self.counted(self.PLACES)
         self.assertGreater(rows["asked"]["agree"], 12)
-        self.assertEqual(rows["found"]["agree"], 24)
+        self.assertEqual(rows["found"]["agree"], 24)   # also where a byte of the pointer left is like the mark it lies on
+        many = self.judged(self.PLACES, vectors=2000)["found"]   # without that, a few of so many calls make no claim
+        self.assertEqual((many["agree"], many["no_claim"]), (2000, 0))
         rows = self.judged(self.PLACES, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
         self.assertGreater(rows["asked"]["differ"], 12)
 

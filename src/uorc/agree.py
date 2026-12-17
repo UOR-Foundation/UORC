@@ -442,7 +442,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
             shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) if (u{i}[k]) uorc_printf("__"); else uorc_printf("%02x", b{i}[k]); }} }}'
                          f' else uorc_printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
             if answers and not constant_target(t.to):
-                left.append(f"if (f{i}) uorc_leave(p{i}, n{i}, u{i}, {left_there(unit, t.to)});")
+                left.append(f"if (f{i}) uorc_leave(p{i}, n{i}, u{i}, b{i}, {left_there(unit, t.to)});")
             after.append(f"if (f{i} && n{i}) uorc_ptr_writes({i}, b{i}, p{i}, n{i});")
         shown += [f'uorc_printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
         parts.append(f"""static {recorder_signature(unit, decl, key, parms)}
@@ -795,15 +795,15 @@ static int uorc_named(const char *a, const char *b)
 	return *a == *b;
 }}
 /* A stand-in given a place its caller never set leaves something there, as the callee it stands for would: the caller reads
-   it next. The record shows what was left, and the model is given the same. No byte left is like its mark, or the
-   record, which shows the bytes that changed, would not show it. */
-static void uorc_leave(const unsigned char *p, int n, const unsigned char *unset, int what)
+   it next. The record shows what was left, and the model is given the same. The record shows the bytes that
+   changed, so no byte left is like its mark; one of a pointer may be, and its copy from before is made to differ. */
+static void uorc_leave(const unsigned char *p, int n, const unsigned char *unset, unsigned char *was, int what)
 {{
 	volatile unsigned char *to = (volatile unsigned char *)p;
 	for (int k = 0; what == 1 && k + 8 <= n; k += 8) {{
 		int all = 1;
 		for (int j = k; j < k + 8; j++) all &= unset[j];
-		for (int j = k; all && j < k + 8; j++) to[j] = (unsigned long)uorc_arena >> 8 * (j - k) & 255;
+		for (int j = k; all && j < k + 8; j++) to[j] = (unsigned long)uorc_arena >> 8 * (j - k) & 255, was[j] = ~to[j];
 	}}
 	for (int k = 0; what != 1 && k < n; k++) {{
 		unsigned char mark = to[k], left = k % 4 ? 0 : mark * 31u >> 3 & (what == 63 ? 63 : 1);
