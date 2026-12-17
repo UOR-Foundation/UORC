@@ -277,7 +277,7 @@ class Agree(unittest.TestCase):
         self.assertGreater(rows["half_set"]["no_claim"], 0)    # a[1] read before it is set
         self.assertEqual(rows["twice"]["agree"], 24)          # a callee given the frame's address: matched by the bytes behind it
         self.assertEqual(rows["byte_buffer"]["agree"], 24)    # a byte pointer into a local array: spanned to the array's end
-        self.assertEqual(rows["sum_filled"]["no_claim"], 24)  # an out-array never written by the caller: nothing to match by
+        self.assertGreater(rows["sum_filled"]["agree"], 12)   # an out-array never written by the caller: both left it unset
 
     def judged(self, text, **kw):
         import tempfile
@@ -303,6 +303,110 @@ class Agree(unittest.TestCase):
             self.assertGreater(rows[name]["no_claim"], 0, name)
         rows = self.judged(text, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
         self.assertGreater(rows["hold"]["differ"], 0)   # a wrong value beside the address is still seen
+
+    PLACES = ("int ask(int n, int *out);\nint find(int n, int **out);\n"
+              "int asked(int n)\n{\n\tint got;\n\n\task(n, &got);\n\treturn got + 1234567;\n}\n"
+              "int found(int n)\n{\n\tint *got;\n\n\tfind(n, &got);\n\treturn got ? n : 5;\n}\n")
+
+    def test_a_place_the_caller_never_set_is_filled_by_the_stand_in(self):
+        rows = self.counted(self.PLACES)
+        self.assertGreater(rows["asked"]["agree"], 12)
+        self.assertEqual(rows["found"]["agree"], 24)
+        rows = self.judged(self.PLACES, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))   # the planted defect
+        self.assertGreater(rows["asked"]["differ"], 12)
+
+    def test_a_byte_only_one_side_set_is_no_claim(self):
+        asked = agree.Imp("imp:f:stub:*____05,0,0,0,0,0:a0+0=0708:9")
+        self.assertEqual(asked.args[0], [None, None, 5])
+
+        def answer(memory):
+            call = agree.imports_for([asked], [0] * 6, [("f", 1, None)])[modelled.import_id("f")](memory)
+            for a in (100, 0, 0, 0, 0, 0):
+                call = call(a)
+            return call
+        self.assertEqual(answer({102: 5}), ("Option.some", ("Ran.returned", {100: 7, 101: 8, 102: 5}, 9)))
+        self.assertEqual(answer({100: 0, 102: 5}), ("Option.none",))   # the model set what the original did not
+        self.assertEqual(answer({}), ("Option.none",))                 # the original set what the model did not
+        self.assertEqual(answer({102: 6}), ("Option.some", ("Ran.trapped",)))
+
+    def test_returned_text_is_compared_by_its_bytes(self):
+        text = "const char *parity(int n)\n{\n\treturn n & 1 ? \"odd\" : \"even\";\n}\n"
+        self.assertEqual(self.counted(text)["parity"]["agree"], 24)
+        rows = self.judged(text, change=lambda t: t.replace("(6579311 : UInt64)", "(6579310 : UInt64)"))   # "odd" misspelled
+        self.assertGreater(rows["parity"]["differ"], 0)
+
+    def test_text_a_caller_chose_is_recorded_by_its_bytes(self):
+        text = ("int put_text(char *to, const char *form, ...);\n"
+                "int show(char *to, int n)\n{\n\tconst char *where = \"low\";\n\n\tif (n & 1)\n\t\twhere = \"top\";\n\treturn put_text(to, \"%s\\n\", where);\n}\n")
+        self.assertEqual(self.counted(text)["show"]["agree"], 24)
+        rows = self.judged(text, change=lambda t: t.replace("(7368564 : UInt64)", "(7368565 : UInt64)"))   # "top" misspelled
+        self.assertGreater(rows["show"]["differ"], 0)
+
+    BACK = "void let_go(const void *);\nvoid argv_free(char **argv)\n{\n\targv--;\n\tlet_go(argv[0]);\n\tlet_go(argv);\n}\n"
+
+    def test_a_pointer_the_function_moves_back_from_has_memory_in_front(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self.judged(self.BACK, calls=tmp)
+            lines = (pathlib.Path(tmp) / "argv_free.calls").read_text().splitlines()
+        self.assertEqual(rows["argv_free"]["agree"], 24)
+        self.assertTrue(all(len(next(w for w in ln.split() if w.startswith("pre:")).split(":")[2]) == 2 * agree.AHEAD for ln in lines))
+        rows = self.judged(self.BACK, change=lambda t: t.replace("(kSub r0 (8 : UInt64))", "(kSub r0 (16 : UInt64))"))
+        self.assertEqual(rows["argv_free"]["differ"], 24)
+
+    LISTS = ("struct range { struct range *next; };\nstruct range *lists[2];\nvoid drop(struct range *);\n"
+             "void drop_all(void)\n{\n\tfor (int i = 0; i < 2; i++) {\n\t\tstruct range *next = lists[i];\n\n\t\twhile (next) {\n\t\t\tstruct range *r = next;\n\n"
+             "\t\t\tnext = r->next;\n\t\t\tdrop(r);\n\t\t}\n\t\tlists[i] = 0;\n\t}\n}\n")
+
+    def test_a_list_in_a_global_is_empty_in_the_quiet_calls(self):
+        row = self.counted(self.LISTS)["drop_all"]
+        self.assertEqual((row["agree"], row["no_claim"], row["crashed"]), (6, 18, 18))
+
+    def test_a_crash_is_counted_and_says_where(self):
+        import collections
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self.judged("int *where;\nint read_it(void)\n{\n\treturn *where;\n}\nint plain(int n)\n{\n\treturn n ^ 1;\n}\n", calls=tmp)
+            lines = (pathlib.Path(tmp) / "read_it.calls").read_text().splitlines()
+        self.assertEqual((rows["read_it"]["crashed"], rows["read_it"]["no_claim"], rows["plain"]["crashed"]), (24, 24, 0))
+        kinds = collections.Counter(w.split(":")[1] for ln in lines for w in ln.split() if w.startswith("fault:"))
+        self.assertEqual(kinds, {"null": 6, "wild": 18})
+
+    def test_what_a_crash_printed_is_read(self):
+        self.assertEqual([agree.fault_word(t) for t in (" fault:128:0 !stopped!11", "imp:f:real:0, fault:1:10 !stopped!11", " fault:2:401000 ",
+                                                        " fault:1:7f0000001000 ", "!stopped!11")],
+                         ["wild:0", "null:10", "denied:401000", "unmapped:7f0000001000", None])
+        ended = agree.Crash("11")
+        ended.fault = "null:8"
+        line = agree.calls_line([4096 + 64], [(64, 4)], 4096, list(range(68)), None, None, ended)
+        self.assertEqual(line.split()[4], "trap:segv")
+        self.assertEqual(line.split()[-2:], [f"pre:1000:{bytes(range(64)).hex()}:{bytes(range(64)).hex()}", "fault:null:8"])
+
+    # a program that helps the build has no -fno-delete-null-pointer-checks: the write below may be dropped, as it is
+    # in yy_switch_to_buffer of scripts/kconfig, and the original then returns where the model writes
+    SWITCH = ("struct buffer { int held; };\nstruct buffer **stack;\nint switched;\n"
+              "void switch_to(struct buffer *to, int go)\n{\n\tif (!(go & 1)) {\n\t\tswitched = 1234567;\n\t\treturn;\n\t}\n"
+              "\tif (!(stack ? stack[0] : 0)) {\n\t\tstack[0] = to;\n\t\tswitched = 1;\n\t}\n}\n")
+
+    def under_flags(self, text, **kw):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "helper.c").write_text(text)
+            return {r["name"]: r for r in agree.check("helper.c", tmp, compiler="clang", flags=["-std=gnu11", "-O2"], **kw)}
+
+    def test_a_write_through_null_crashes_a_helper_program_and_claims_nothing(self):
+        row = self.under_flags(self.SWITCH)["switch_to"]
+        self.assertEqual(row["differ"], 0)
+        self.assertGreater(row["agree"], 0)
+        self.assertGreater(row["crashed"], 0)
+
+    def test_a_planted_defect_in_a_helper_program_is_seen(self):
+        row = self.under_flags(self.SWITCH, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["switch_to"]
+        self.assertGreater(row["differ"], 0)
+
+    def test_the_flag_is_added_only_where_the_unit_lacks_it(self):
+        for flags, added in ((["-O2"], True), (["-O2", agree.NULL_KEPT], False), ([agree.NULL_KEPT, "-fdelete-null-pointer-checks"], True)):
+            self.assertEqual((agree.null_kept_added(flags), agree.harness_flags(flags, "a/b.c").count(agree.NULL_KEPT)), (added, 1 + (len(flags) == 2 and added and agree.NULL_KEPT in flags)))
 
     def counted(self, text):
         """Each function's calls add up: the harness compiled, ran, and every call was read."""
@@ -824,7 +928,7 @@ class Globals(unittest.TestCase):
         self.assertEqual(sum(r["differ"] for r in rows.values()), 0)
         for name in ("next_count", "note", "lookup", "first_char", "local_string", "add_counter"):
             self.assertEqual(rows[name]["agree"], 24, name)
-        self.assertEqual(rows["name_of"]["no_claim"], 24)   # an address the model made up: the original's is elsewhere
+        self.assertEqual(rows["name_of"]["agree"], 24)   # an address the model made up: the text at it is compared
 
     def test_planted_defects_are_seen(self):
         import re

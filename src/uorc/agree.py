@@ -29,10 +29,16 @@ FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past the
 KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
 KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
                       "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
-LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "msync", "prctl", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
+# Linux keeps a write through a null pointer in its own code by this flag. A unit built without it, a program that helps
+# the build among them, may have such a write dropped, as C leaves it undefined; a sample that leads there would then
+# return where the model, which carries the write out, does not agree. With the flag that original crashes: no claim.
+NULL_KEPT = "-fno-delete-null-pointer-checks"
+LIBC = {"sigaction", "sigaltstack", "printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "msync", "prctl", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
 NESTED = 64   # the call sites that may wait for their own arguments at once
+PAINT = 1 << 18   # the bytes of stack marked before a call, so that a local the function never set is known by its mark
+TEXT_LIMIT = 256   # the bytes of a returned text that are shown, its NUL included
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
 OBJECT_LIMIT = 65536   # the most bytes of one object behind a pointer that a recorder copies
 MOVED_EXIT = 96   # a callee changed a global the model names: the call is made again with stand-ins
@@ -58,6 +64,24 @@ def model_assert(model):
     return f'_Static_assert({sizes} && {sign} && (-1 >> 1) == -1, "uorc: not the data model the unit was read under");'
 
 
+class Crash(int):
+    """The signal that ended a call, and where: `null` (the first page), `wild` (an address no memory can have: random bytes
+    taken for a pointer), `denied` (memory that is there and may not be used so), or `unmapped`, with the address."""
+    fault = None
+
+
+def fault_word(text):
+    """What uorc_crashed printed of a crash, as KIND:ADDRESS, or None where it printed nothing."""
+    import re
+    found = re.findall(r"fault:(\d+):([0-9a-f]+) ", text)
+    if not found:
+        return None
+    code, address = int(found[-1][0]), int(found[-1][1], 16)
+    # 128 is SI_KERNEL: the processor names no address for one that is none. 2 is SEGV_ACCERR
+    kind = "wild" if code == 128 else "null" if address < 4096 else "denied" if code == 2 else "unmapped"
+    return f"{kind}:{address:x}"
+
+
 def undefined(text):
     """The symbols a failed link names as undefined, in GNU ld's words or lld's."""
     import re
@@ -79,7 +103,12 @@ def harness_flags(flags, source):
     """The unit's flags for a user-space harness read from stdin: kernel-only code generation dropped, the source's own
     folder searched for its quoted includes as when clang reads the file itself."""
     kept = [f for f in flags if f not in KERNEL_ONLY and not f.startswith(KERNEL_ONLY_PREFIX)]
-    return kept + ["-iquote", str(pathlib.PurePosixPath(source).parent)]
+    return kept + ([NULL_KEPT] if null_kept_added(flags) else []) + ["-iquote", str(pathlib.PurePosixPath(source).parent)]
+
+
+def null_kept_added(flags):
+    """Whether the harness compiles a unit with NULL_KEPT where the unit's own command does not: to be said of its results."""
+    return [f for f in flags if f in (NULL_KEPT, "-fdelete-null-pointer-checks")][-1:] != [NULL_KEPT]
 
 
 def after_preprocessing(flags):
@@ -152,7 +181,9 @@ class Imp:
         _, self.sym, self.kind, args, writes, ret = word.split(":")
         # an argument is its value, or *HEX: a pointer into memory no window holds, matched by the bytes behind it
         self.word, self.ret = word, int(ret, 16)
-        self.args = [bytes.fromhex(a[1:]) if a.startswith("*") else int(a, 16) for a in args.split(",")]
+        # in a *HEX argument __ is a byte the caller never set, kept as None
+        self.args = [[None if a[i:i + 2] == "__" else int(a[i:i + 2], 16) for i in range(1, len(a), 2)] if a.startswith("*") else int(a, 16)
+                     for a in args.split(",")]
         parts = writes.split(",") if writes else []
         self.outside = "outside" in parts   # a write the recorder had no window for, alone or after others
         self.writes = []   # (("w", window) or ("a", argument), offset, bytes)
@@ -170,18 +201,19 @@ def imports_for(records, registers, boundaries):
     for sym, count, _ in boundaries:
         def answer(memory, args, sym=sym, count=count):
             def match(r):
-                """same, other, or unknown: a span byte the model never wrote, with every present byte agreeing."""
+                """same, other, or unknown: a span byte that one side set and the other did not, with every byte both set
+                agreeing. A byte neither set is the same question."""
                 unknown = False
                 for k in range(count):
                     want, got = r.args[k], args[k]
-                    if not isinstance(want, bytes):
+                    if not isinstance(want, list):
                         if want != got:
                             return "other"
                         continue
                     for i, b in enumerate(want):   # matched by the bytes at the model's own argument, never by its value
                         have = memory.get(got + i)
-                        if have is None:
-                            unknown = True
+                        if have is None or b is None:
+                            unknown |= have is not b
                         elif have != b:
                             return "other"
                 return "unknown" if unknown else "same"
@@ -287,8 +319,25 @@ def passed(unit, n, decl):
             return None
         if t.kind not in ("int", "ptr"):
             return None
-        more.append({"kind": "ParmVarDecl", "type": {"qualType": lift.UNSIGNED[t.bits] if t.kind == "int" else "const void *"}})
+        # constant characters keep their type: what is at them is text, which a recorder shows by its bytes
+        text = t.kind == "ptr" and a["type"]["qualType"] == "const char *"
+        more.append({"kind": "ParmVarDecl", "type": {"qualType": lift.UNSIGNED[t.bits] if t.kind == "int" else "const char *" if text else "const void *"}})
     return own_ + more
+
+
+def constant_target(to):
+    """Whether what a pointer points at is declared constant: a callee given one is not expected to write there."""
+    return not to or (to.rstrip().endswith("const") if "*" in to else "const" in to.split())
+
+
+def left_there(unit, to):
+    """What a stand-in leaves where its caller gave it a place never set: 1, the address of the sample memory, where a
+    pointer is wanted; 63, a small number, for an integer; 2, zeros and ones, for anything else, a _Bool may be in it."""
+    try:
+        t = unit.type(to)
+    except modelled.Refuse:
+        return 2
+    return 1 if t.kind == "ptr" else 63 if t.kind == "int" and t.name != "_Bool" else 2
 
 
 def recorders(unit, functions, emitted, source, never=(), checks=()):
@@ -364,7 +413,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
             own_type = f"__typeof__({result['c_type']})"
             make = f"{own_type} r = " + (f"({own_type}){given};" if name in never else f"uorc_alone ? ({own_type}){given} : {call};" if answers else f"{call};")
         back = "0ULL" if rt.kind == "void" else f"(unsigned long long)({lift.UNSIGNED[rt.bits]})r"
-        before, shown, after = [], [], []
+        before, shown, after, left = [], [], [], []
         for i, p in enumerate(parms):
             t = unit.type(p["type"])
             sep = "" if i == 0 else ","
@@ -375,6 +424,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 size = unit.size(unit.type(t.to)) if t.to else None
             except modelled.Refuse:
                 size = None
+            text = bool(t.to) and constant_target(t.to) and t.to.split()[-1] == "char"
             if size and t.to.split()[-1] in ("void", "char"):
                 size = None   # a byte pointer may reach any length: one object of its type claims nothing
             if size and size > OBJECT_LIMIT:
@@ -382,10 +432,14 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
             before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_in_global(p{i}) && !uorc_nowhere(p{i});"
-                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
-                          f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
-            shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) uorc_printf("%02x", b{i}[k]); }} }}'
+                          f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}], u{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
+                          + (f" if (f{i} && !n{i}) n{i} = uorc_text_at(p{i});" if text else "") +   # the caller chose among constant texts
+                          f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];"
+                          f" if (f{i}) uorc_unset(p{i}, n{i}, u{i});")   # volatile: an object never written is still read as it lies
+            shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) if (u{i}[k]) uorc_printf("__"); else uorc_printf("%02x", b{i}[k]); }} }}'
                          f' else uorc_printf("{sep}%llx", (unsigned long long)(unsigned long)a{i});')
+            if answers and not constant_target(t.to):
+                left.append(f"if (f{i}) uorc_leave(p{i}, n{i}, u{i}, {left_there(unit, t.to)});")
             after.append(f"if (f{i} && n{i}) uorc_ptr_writes({i}, b{i}, p{i}, n{i});")
         shown += [f'uorc_printf("{"" if len(parms) + k == 0 else ","}0");' for k in range(6 - len(parms))]   # a callee with no parameters starts with no comma
         parts.append(f"""static {recorder_signature(unit, decl, key, parms)}
@@ -403,6 +457,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
 	uorc_at--;
 	int stood = uorc_stood, used = uorc_used, end = uorc_slot_end[0];
 	uorc_stood = 0;
+	uorc_by = 0;
 	uorc_depth = 1;
 	{make}
 	uorc_depth = 0;
@@ -414,6 +469,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
 		if (!uorc_alone) uorc_exit({MOVED_EXIT});
 		uorc_lost = 1;
 	}}
+	{f'if (uorc_by && uorc_named(uorc_by, "{name}")) {{ ' + ' '.join(left) + ' }' if left else ""}
 	if (++uorc_recorded > {RECORDS}) uorc_exit({TIME_EXIT});
 	uorc_printf("imp:{name}:%s:", uorc_stood ? "stub" : "real");   /* stub: a stand-in answered, here or further down */
 	uorc_stood |= stood;
@@ -488,6 +544,23 @@ def pointed_at(unit, node):
 
 
 NUL, NULL = -1, -2   # in a shape: a zero byte, and a pointer that is always null
+
+
+AHEAD = 64   # the bytes of memory in front of a pointer argument the function moves back from
+
+
+def moves_back(node, parm):
+    """Whether a function steps back from a pointer argument: `p--`, `--p`, `p -= n`, or `p - n` of a number. argv_free is given
+    the second of the pointers it frees, and reads the first."""
+    def is_parm(e):
+        while e.get("kind") in ("ImplicitCastExpr", "ParenExpr") and e.get("inner"):
+            e = e["inner"][0]
+        return e.get("kind") == "DeclRefExpr" and e.get("referencedDecl", {}).get("id") == parm["id"]
+    for n in modelled.walk(node):
+        if n.get("opcode") in ("--", "-=", "-") and n.get("inner") and is_parm(n["inner"][0]):
+            if n["opcode"] == "--" or len(n["inner"]) == 2 and "*" not in n["inner"][1].get("type", {}).get("qualType", "*"):
+                return True
+    return False
 
 
 def shape(unit, to, wanted):
@@ -608,33 +681,40 @@ def used_bytes(windows):
 UNFINISHED = []   # why the last compiled original that did not finish its calls stopped, for the error that says so
 
 
+def text_result(node):
+    """Whether a function returns a pointer to characters: what it returns may be constant text."""
+    import re
+    return bool(re.match(r"(const )?char \*(const )?\s*\(", node["type"]["qualType"]))
+
+
 def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(), flags=None, cwd=None, model=None, complete=None, flat=None, stand=None):
     """Run every planned call of the compiled original. plans: (function node, result bits, [(c type, value or None)]).
     named: per plan, the globals its model names [(parameter, symbol, internal, size, writable)]: each writable one is
     filled with seeded bytes first, and each is shown after the call as g:ADDRESS:BEFORE:AFTER. weak: globals the file
     declares and does not define, given storage here so it links. flat: per plan, each pointer argument's (start, bytes) in
-    the arena, the arena offsets that hold a _Bool and per global its own, each kept to its low bit once filled, and the
-    pointers then laid on it (see shape). stand: how the stand-in for each absent function answers
+    the arena, the arena offsets that hold a _Bool and per global its own, each kept to its low bit once filled, the
+    pointers then laid on it (see shape), and per global the places of its pointers (see uorc_empty). stand: how the stand-in for each absent function answers
     (see stands); one not named there ends the call. A call that ends the process is made
     again with a stand-in for every recorded callee: one that cannot run here tells nothing of its caller."""
     lines = []
     complete = complete or {}
     named = named or [[] for _ in plans]
     tables = {}   # the calls of one function share one table of pointers
-    flat = flat or [([(ARENA * k, ARENA) for k in range(sum(v is None for _, v in args))], [], [[] for _ in gl], []) for (_, _, args), gl in zip(plans, named)]
-    for seed, ((node, bits, args), globals_, (windows, low, lows, points)) in enumerate(zip(plans, named, flat)):
+    flat = flat or [([(ARENA * k, ARENA) for k in range(sum(v is None for _, v in args))], [], [[] for _ in gl], [], [[] for _ in gl]) for (_, _, args), gl in zip(plans, named)]
+    for seed, ((node, bits, args), globals_, (windows, low, lows, points, links)) in enumerate(zip(plans, named, flat)):
         slot, actual, mapping = 0, [], []
         for at, (c_type, value) in enumerate(args):
             if value is None:
                 actual.append(f"({c_type})(uorc_arena + {windows[slot][0]})")
-                mapping.append(f"uorc_slot_reg[{slot}] = {at}; uorc_slot_end[{slot}] = {sum(windows[slot])};")
+                mapping.append(f"uorc_slot_reg[{slot}] = {at}; uorc_slot_at[{slot}] = {windows[slot][0]}; uorc_slot_end[{slot}] = {sum(windows[slot])};")
                 slot += 1
             else:
                 actual.append(f"({c_type}){value}ULL")
         call = f"uorc_f_{node['name']}({', '.join(actual)})"   # through a volatile pointer: the compiled body runs, nothing is folded
         result = f"uorc_r = (unsigned long long)({lift.UNSIGNED[bits]})({call});" if bits else f"{call}; uorc_r = 0;"
         before = " ".join(f"uorc_gfill((unsigned char *)&{sym}, {size}, {seed * 31 + k}, {int(writable)});"
-                          + (f" uorc_low((unsigned char *)&{sym}, (const int[]){{{', '.join(map(str, lows[k]))}}}, {len(lows[k])});" if writable and lows[k] else "") +
+                          + (f" uorc_low((unsigned char *)&{sym}, (const int[]){{{', '.join(map(str, lows[k]))}}}, {len(lows[k])});" if writable and lows[k] else "")
+                          + (f" uorc_empty((unsigned char *)&{sym}, (const int[]){{{', '.join(map(str, links[k]))}}}, {len(links[k])});" if writable and links[k] and seed % 4 == 3 else "") +
                           f" uorc_watch((const unsigned char *)&{sym}, {size});"
                           f" unsigned char uorc_g{k}[{size}]; for (int i = 0; i < {size}; i++) uorc_g{k}[i] = ((volatile unsigned char *)&{sym})[i];"
                           for k, (_, sym, _, size, writable) in enumerate(globals_))
@@ -643,7 +723,7 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
         if points:
             table = tables.setdefault(tuple(points), f"uorc_points_{len(tables)}")
             kept += f"uorc_point({table}, {len(points)}, {seed}); "
-        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}, {used_bytes(windows)}); {kept}{before} {' '.join(mapping)} {result} {after} uorc_show(); }}")
+        lines.append(f"\tif (uorc_child()) {{ uorc_fill({seed}, {used_bytes(windows)}); {kept}{before} {' '.join(mapping)} uorc_paint(); uorc_keep(__builtin_alloca(256)); {result} {after} uorc_show({int(text_result(node))}); }}")
     # a function the unit names and no unit here defines: reaching it says so and ends the call, which then tests nothing
     stub = {n: f'static const char uorc_sn_{k}[] __attribute__((used)) = "{n}";\n'
                f'__asm__(".weak {n}\\n{n}: lea uorc_sn_{k}(%rip), %rdi\\n mov ${(stand or {}).get(n) or 0}, %esi\\n jmp uorc_stand");\n'
@@ -661,14 +741,69 @@ void uorc_exit(int) __asm__("_exit");
 int uorc_timer(int, const long *, void *) __asm__("setitimer");
 int uorc_msync(void *, unsigned long, int) __asm__("msync");
 int uorc_prctl(int, unsigned long, unsigned long, unsigned long, unsigned long) __asm__("prctl");
+int uorc_sigaction(int, const void *, void *) __asm__("sigaction");
+int uorc_sigaltstack(const void *, void *) __asm__("sigaltstack");
 unsigned long long uorc_stand(const char *, int);
 {lift.MODEL_ASSERT if model is None else model_assert(model)}
 static unsigned char uorc_arena[{SLOTS * WINDOW}] __attribute__((aligned(64)));
 static int uorc_used = {ARENA};   /* the bytes of it this call has */
 static unsigned long long uorc_r;
-static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}}, uorc_slot_end[{SLOTS}];
+static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}}, uorc_slot_at[{SLOTS}], uorc_slot_end[{SLOTS}];
 static int uorc_depth, uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
 static unsigned uorc_seed;
+static const char *uorc_by;   /* the name of the last stand-in that answered */
+/* The stack under the harness is marked before the call, each byte by its distance from the top and the call's number. The
+   function's frame is laid there, so a local it never set still holds its marks, and so is told from one it set. Taken
+   by aligned fours only: a byte alone is like its mark once in 256, four together once in 4294967296. What a local
+   shares its place with may have been set before: such a byte is shown as set, which makes no claim, never a false one. */
+static const unsigned char *uorc_low_mark, *uorc_top_mark;
+static unsigned char uorc_mark(const unsigned char *p)
+{{
+	unsigned h = ((unsigned)(uorc_top_mark - p) + uorc_seed * 7919u) * 2654435761u;
+	return (h ^ h >> 15) * 2246822519u >> 24;
+}}
+__attribute__((noinline)) static void uorc_paint(void)
+{{
+	volatile unsigned char room[{PAINT}];
+	uorc_low_mark = (const unsigned char *)room;
+	uorc_top_mark = uorc_low_mark + {PAINT};
+	for (int i = 0; i < {PAINT}; i++) room[i] = uorc_mark(uorc_low_mark + i);
+}}
+/* The function is called from a little further down than the marks were laid from, so its frame lies wholly among them. */
+static void uorc_keep(void *gap)
+{{
+	__asm__ volatile ("" :: "r"(gap));
+}}
+static void uorc_unset(const unsigned char *p, int n, unsigned char *unset)
+{{
+	for (int k = 0; k < n; k++) unset[k] = 0;
+	for (int k = (int)(-(unsigned long)p & 3); k + 4 <= n; k += 4) {{
+		int like = p + k >= uorc_low_mark && p + k + 4 <= uorc_top_mark;
+		for (int j = k; like && j < k + 4; j++) like = ((const volatile unsigned char *)p)[j] == uorc_mark(p + j);
+		for (int j = k; j < k + 4; j++) unset[j] = like;
+	}}
+}}
+static int uorc_named(const char *a, const char *b)
+{{
+	while (*a && *a == *b) a++, b++;
+	return *a == *b;
+}}
+/* A stand-in given a place its caller never set leaves something there, as the callee it stands for would: the caller reads
+   it next. The record shows what was left, and the model is given the same. No byte left is like its mark, or the
+   record, which shows the bytes that changed, would not show it. */
+static void uorc_leave(const unsigned char *p, int n, const unsigned char *unset, int what)
+{{
+	volatile unsigned char *to = (volatile unsigned char *)p;
+	for (int k = 0; what == 1 && k + 8 <= n; k += 8) {{
+		int all = 1;
+		for (int j = k; j < k + 8; j++) all &= unset[j];
+		for (int j = k; all && j < k + 8; j++) to[j] = (unsigned long)uorc_arena >> 8 * (j - k) & 255;
+	}}
+	for (int k = 0; what != 1 && k < n; k++) {{
+		unsigned char mark = to[k], left = k % 4 ? 0 : mark * 31u >> 3 & (what == 63 ? 63 : 1);
+		if (unset[k]) to[k] = left == mark ? left ^ 1 : left;
+	}}
+}}
 /* What each call site says of its pointer arguments. A site begins before its arguments are computed and its recorder
    ends it, so a call among those arguments has a place of its own and neither takes nor clears the outer one's. */
 static int uorc_at;
@@ -731,6 +866,17 @@ static int uorc_in_global(const unsigned char *p)
 		if (p >= uorc_watch_at[k] && p < uorc_watch_at[k] + (uorc_watch_n[k] ? uorc_watch_n[k] : 1)) return 1;
 	return 0;
 }}
+/* The bytes of text at a pointer, its NUL included: 0 where there is no memory, no NUL in {TEXT_LIMIT} bytes, or where the bytes
+   are of the sample memory, of a global the model names, or of the stack. */
+static int uorc_text_at(const unsigned char *p)
+{{
+	if (uorc_in_arena(p) || uorc_in_global(p) || (p >= uorc_low_mark && p < uorc_top_mark)) return 0;
+	for (int n = 0; n < {TEXT_LIMIT}; n++) {{
+		if ((n == 0 || ((unsigned long)(p + n) & 4095) == 0) && uorc_msync((void *)((unsigned long)(p + n) & ~4095ul), 1, 1) != 0) return 0;
+		if (!((const volatile unsigned char *)p)[n]) return n + 1;
+	}}
+	return 0;
+}}
 static int uorc_held(const unsigned char *from, int n, unsigned long at)
 {{
 	for (int i = 0; i + 8 <= n; i += 8) if (at - *(const volatile unsigned long *)(from + i) < 65536) return 1;
@@ -750,10 +896,10 @@ static void uorc_writes(const unsigned char *was)
 {{
 	for (int i = 0; i < uorc_used; ) {{
 		if (uorc_arena[i] == was[i]) {{ i++; continue; }}
-		int slot = 0, start = 0;
-		while (slot < {SLOTS} && uorc_slot_reg[slot] >= 0 && i >= uorc_slot_end[slot]) start = uorc_slot_end[slot++];
-		if (slot == {SLOTS} || uorc_slot_reg[slot] < 0) {{ uorc_printf("%soutside", uorc_sep ? "," : ""); uorc_sep = 1; return; }}
-		uorc_printf("%s%d+%x=", uorc_sep ? "," : "", uorc_slot_reg[slot], i - start);
+		int slot = 0;
+		while (slot < {SLOTS} && uorc_slot_reg[slot] >= 0 && i >= uorc_slot_end[slot]) slot++;
+		if (slot == {SLOTS} || uorc_slot_reg[slot] < 0 || i < uorc_slot_at[slot]) {{   /* the last: in front of a window */ uorc_printf("%soutside", uorc_sep ? "," : ""); uorc_sep = 1; return; }}
+		uorc_printf("%s%d+%x=", uorc_sep ? "," : "", uorc_slot_reg[slot], i - uorc_slot_at[slot]);
 		uorc_sep = 1;
 		while (i < uorc_slot_end[slot] && uorc_arena[i] != was[i]) uorc_printf("%02x", uorc_arena[i++]);
 	}}
@@ -776,6 +922,11 @@ static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
 static void uorc_low(unsigned char *p, const int *at, int n)
 {{
 	for (int i = 0; i < n; i++) ((volatile unsigned char *)p)[at[i]] &= 1;
+}}
+/* In the quiet calls a pointer in a global is null, as a list no one has added to is: its random bytes lead nowhere. */
+static void uorc_empty(unsigned char *p, const int *at, int n)
+{{
+	for (int i = 0; i < n; i++) for (int k = 0; k < 8; k++) ((volatile unsigned char *)p)[at[i] + k] = 0;
 }}
 static void uorc_gshow(const unsigned char *p, const unsigned char *was, int n)
 {{
@@ -801,12 +952,21 @@ static void uorc_fill(unsigned seed, int used)
 	uorc_used = used;
 	for (int i = 0; i < used; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[i] = seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
 }}
-static void uorc_show(void)
+/* Constant text a function returned: the model places its own elsewhere, so it is shown by its bytes up to the NUL. */
+static void uorc_show_text(const unsigned char *p)
+{{
+	int n = uorc_text_at(p);
+	if (!n) return;
+	uorc_printf(" ret-bytes:");
+	for (int i = 0; i < n; i++) uorc_printf("%02x", ((const volatile unsigned char *)p)[i]);
+}}
+static void uorc_show(int text)
 {{
 	static const long none[4];
 	uorc_timer(2, none, 0);   /* the call has returned: what is left is the harness's own */
 	uorc_printf("%llu %llu ", uorc_r, (unsigned long long)uorc_arena);
 	for (int i = 0; i < uorc_used; i++) uorc_printf("%02x", uorc_arena[i]);
+	if (text) uorc_show_text((const unsigned char *)(unsigned long)uorc_r);
 	uorc_printf("\\n");
 	uorc_fflush(0);
 	uorc_exit(0);
@@ -820,12 +980,32 @@ __attribute__((used)) unsigned long long uorc_stand(const char *name, int answer
 	for (const char *c = name; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
 	h = h >> 13 & 7;
 	uorc_stood = 1;
+	uorc_by = name;
 	if (answers == 1) return ints[h];
 	if (answers == 2) return h & 1;
 	if (answers == 3) return 0;   /* a pointer to no object, or no result */
 	uorc_printf("stub:%s ", name);
 	uorc_fflush(0);
 	uorc_exit({STUB_EXIT});
+}}
+/* A crash says where before it ends the call, on a stack of its own, since the call's may be what ran out. The handler
+   is taken once: the instruction is met again, and the signal ends the process as it would have. */
+static void uorc_crashed(int signal, const void *info, void *context)
+{{
+	uorc_printf(" fault:%d:%llx ", *(const int *)((const char *)info + 8), (unsigned long long)*(const unsigned long *)((const char *)info + 16));
+	uorc_fflush(0);
+}}
+static void uorc_catch(void)
+{{
+	static unsigned char room[65536] __attribute__((aligned(16)));
+	static struct {{ void *at; int flags; unsigned long size; }} stack;   /* stack_t and struct sigaction, as x86-64 libc has them */
+	static struct {{ void (*handler)(int, const void *, void *); unsigned long mask[16]; int flags; void (*restorer)(void); }} action;
+	stack.at = room; stack.size = sizeof(room);
+	action.handler = uorc_crashed;
+	action.flags = (int)(0x80000000u | 0x08000000u | 4u);   /* SA_RESETHAND, SA_ONSTACK, SA_SIGINFO */
+	uorc_sigaltstack(&stack, 0);
+	uorc_sigaction(11, &action, 0);
+	uorc_sigaction(7, &action, 0);
 }}
 static int uorc_child(void)
 {{
@@ -856,6 +1036,7 @@ again:
 int main(void)
 {{
 	uorc_prctl(4, 0, 0, 0, 0);   /* PR_SET_DUMPABLE off: a call that crashes is expected, and a core dump of each takes most of the time */
+	uorc_catch();
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" + f'__asm__(".hidden {w}");\n' if complete.get(w, True) else
                       f'__asm__(".pushsection .bss\\n.weak {w}\\n.hidden {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'   # hidden: libc keeps its own stdout, which printf needs
@@ -897,13 +1078,17 @@ int main(void)
         words = ln.split()
         if "!stopped!" in ln:   # the call ended the process: what it recorded before is lost with it, though a
             words = ["stopped:" + ln.rpartition("!stopped!")[2]]   # part may be here, where the records had filled the output's buffer
-        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:"))]
+        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:", "ret-bytes:"))]
+        text = next((bytes.fromhex(w[10:]) for w in words if w.startswith("ret-bytes:")), None)
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
             why = rest[0].split(":")[1]
-            out.append((STUB if why == "stub" else TIME if why in ("27", "time") else int(why), []))
+            ended = STUB if why == "stub" else TIME if why in ("27", "time") else Crash(why)
+            if isinstance(ended, Crash):
+                ended.fault = fault_word(ln)
+            out.append((ended, []))
         elif len(rest) == 3:
-            out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown), imps))
+            out.append(((int(rest[0]), int(rest[1]), bytes.fromhex(rest[2]), shown, text), imps))
         else:
             UNFINISHED.append(f"a line of {len(rest)} words where 3 are read, after {len(out)} of {len(plans)} calls: {ln[:160]!r}")
             return None
@@ -913,9 +1098,10 @@ int main(void)
     return out
 
 
-def judge(machine, name, registers, base, before, result, after, signal=None, records=(), shown=()):
+def judge(machine, name, registers, base, before, result, after, signal=None, records=(), shown=(), text=None):
     """agree, differ or no claim for one call, as the other lane's driver judges it. shown: each global the model names,
-    (address, bytes before, bytes after), in the order of its parameters."""
+    (address, bytes before, bytes after), in the order of its parameters. text: the constant text
+    the original returned the address of, when it did."""
     if any(r.outside for r in records):
         return "no claim"   # a callee wrote where the recording keeps no window
     if modelled.INDIRECT.get(name):
@@ -939,7 +1125,10 @@ def judge(machine, name, registers, base, before, result, after, signal=None, re
     if ran[0] != "Ran.returned":
         return "differ"
     then, value = ran[1], ran[2]
-    if modelled.DATA_BASE <= value < modelled.STACK_BASE:
+    placed = modelled.DATA_BASE <= value < modelled.STACK_BASE
+    if placed and text is not None:   # each has its text at an address of its own: the same when the bytes are
+        value = result if all(then.get(value + i) == b for i, b in enumerate(text)) else value
+    elif placed:
         return "no claim"   # an address of constant data the model placed: the original's is elsewhere
     places = [(base, after)] + [(address, now) for address, _, now in shown]   # the arenas and the globals; a frame is the function's own
     wrong = {at + i for at, now in places for i, b in enumerate(now) if then.get(at + i) != b}
@@ -972,7 +1161,7 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     unit, functions = modelled.load(compiler or "clang", list(flags) if flags is not None else list(lift.DIALECT), source_path, cwd)
     rows, texts, plans, owners = [], [], [], []
     for node in functions:
-        row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0, "stubbed": 0, "stood": 0}
+        row = {"name": node["name"], "verdict": "refused", "cause": None, "agree": 0, "differ": 0, "no_claim": 0, "stubbed": 0, "stood": 0, "crashed": 0}
         rows.append(row)
         try:
             name, text, widths = modelled.emit(unit, node)
@@ -1016,12 +1205,13 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
                 if value is not None:
                     continue
                 to = unit.type(p["type"]).to
-                start = used_bytes(windows) if windows else 0
+                start = (used_bytes(windows) if windows else 0) + (AHEAD if moves_back(node, p) else 0)
                 size, narrow, targets = shape(unit, to, wanted) if to else (ARENA, [], [])
                 windows.append((start, size))
                 low += [start + o for o in narrow]
                 points += [(start + o, target if target < 0 else start + target, may) for o, target, may in targets]
-            laid[node["id"]] = (windows, low, [bools(unit, unit.globals[sym]["type"], size) if sym in unit.globals else [] for _, sym, _, size, _ in gl], points)
+            laid[node["id"]] = (windows, low, [bools(unit, unit.globals[sym]["type"], size) if sym in unit.globals else [] for _, sym, _, size, _ in gl], points,
+                                [[o for o, t in repeated_leaves(unit, unit.globals[sym]["type"], size) if t is not None] if sym in unit.globals else [] for _, sym, _, size, _ in gl])
         flat.append(laid[node["id"]])
     weak = {g["name"] for g in unit.globals.values() if g.get("storageClass") == "extern" and not g.get("init")}
     absent = unit.absent
@@ -1048,8 +1238,8 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     base = next((a[0][1] for a in answers if isinstance(a[0], tuple)), 0)
     lines = {}
     for seed, ((node, bits, args), (row, name), (answer, records)) in enumerate(zip(plans, owners, answers)):
-        result, _, after, shown = answer if isinstance(answer, tuple) else (None, None, None, [])   # a signal: the original trapped
-        windows, low, _, points = flat[seed]
+        result, _, after, shown, returned = answer if isinstance(answer, tuple) else (None, None, None, [], None)   # a signal: the original trapped
+        windows, low, _, points, _ = flat[seed]
         slot, registers = 0, []
         for _, value in args:
             registers.append(base + windows[slot][0] if value is None else value)
@@ -1059,14 +1249,15 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
             before[at] &= 1
         pointed(before, base, points, seed)
         signal = None if isinstance(answer, tuple) else answer
-        verdict = judge(machine, name, registers, base, before, result, after, signal, records, shown)
+        verdict = judge(machine, name, registers, base, before, result, after, signal, records, shown, returned)
         row[verdict.replace(" ", "_")] += 1
         row["stubbed"] += signal == STUB   # of the no claims: the original reached a function no unit here defines
+        row["crashed"] += isinstance(signal, Crash) and signal in (7, 11)   # of the no claims: the original crashed on the sample
         row["stood"] += any(r.kind == "stub" for r in records)   # of all calls: a stand-in answered for such a function
         if seen is not None:   # each call as judged, for `uorc prove` to state as a theorem
             seen.append({"function": node["name"], "definition": name, "verdict": verdict, "registers": registers, "base": base, "windows": windows,
                          "before": before, "after": after, "result": result, "shown": shown, "records": records})
-        lines.setdefault(node["name"], []).append(calls_line(registers, windows, base, before, result, after, answer, records, shown))
+        lines.setdefault(node["name"], []).append(calls_line(registers, windows, base, before, result, after, answer, records, shown, returned))
     if calls:
         folder = pathlib.Path(calls)
         folder.mkdir(parents=True, exist_ok=True)
@@ -1075,17 +1266,23 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     return [row for row in rows if id(row) in counted]
 
 
-def calls_line(registers, spans, base, before, result, after, answer, records=(), shown=()):
+def calls_line(registers, spans, base, before, result, after, answer, records=(), shown=(), text=None):
     """One call in the form the other lane's driver reads (the header of its Driver.lean):
     `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's memory, before>after: spans gives each one's (start, bytes) in the arena.
     Then a word per recorded callee (imp:...), where the model names globals the word watched (each callee left them as they
     were, or its record is outside), and per global the model names, in its parameters' order:
-    g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call."""
+    g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call. Then pre:ADDRESS:BEFORE:AFTER, the memory
+    in front of a window whose pointer the function moves back from; fault:KIND:ADDRESS, where an original that crashed
+    did so (see Crash); and ret-bytes:HEX, the constant text a returned pointer is the address of."""
     regs = (registers + [0] * 6)[:6]
     trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill", STUB: "trap:stub", TIME: "trap:time"}.get(answer, "trap:segv") if after is None else None
     windows = []
     for start, size in spans:
         was = bytes(before[start:start + size]).hex()
         windows.append(was + ">" + (was if after is None else after[start:start + size].hex()))
+    ahead = [(sum(a), b[0]) for a, b in zip([(0, 0)] + list(spans), spans) if sum(a) < b[0]]
     return " ".join(["0"] + [format(r, "x") for r in regs[:3]] + [trap or format(result, "x"), "0", ",".join(format(r, "x") for r in regs)] + windows
-                    + [r.word for r in records] + (["watched"] if shown else []) + [f"g:{a:x}:{was.hex()}:{now.hex()}" for a, was, now in shown])
+                    + [r.word for r in records] + (["watched"] if shown else []) + [f"g:{a:x}:{was.hex()}:{now.hex()}" for a, was, now in shown]
+                    + [f"pre:{base + a:x}:{bytes(before[a:b]).hex()}:{(bytes(before[a:b]) if after is None else after[a:b]).hex()}" for a, b in ahead]
+                    + ([f"fault:{answer.fault}"] if getattr(answer, "fault", None) else [])
+                    + ([f"ret-bytes:{text.hex()}"] if text is not None else []))

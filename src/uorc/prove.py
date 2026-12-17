@@ -81,7 +81,7 @@ def memory_literal(entries):
 def statement(call):
     """(theorem name stem, statement text) of one agreeing call."""
     base, regs = call["base"], call["registers"]
-    used = [i for start, size in call["windows"] for i in range(start, start + size)]   # the memory each pointer argument names
+    used = range(sum(call["windows"][-1]) if call["windows"] else 0)   # the memory each pointer argument names, and any in front of it
     before = {base + i: call["before"][i] for i in used}
     after = {base + i: call["after"][i] for i in used}
     for address, was, now in call["shown"]:
