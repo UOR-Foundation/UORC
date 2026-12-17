@@ -21,7 +21,7 @@ import random
 from . import lift, modelled
 
 ARENA, SLOTS = 64, 6   # the bytes behind a pointer argument whose type says no more, and the most such arguments
-OBJECT, WINDOW = 1536, 2048   # the most of one object, and of an argument's memory with all that its pointers lead to
+OBJECT, WINDOW = 1536, 4096   # the most of one object, and of an argument's memory with all that its pointers lead to
 FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past them, no claim (the other lane's compiled driver goes 1,000,000)
 
 # A kernel unit's flags that make code only a kernel can run or link: the harness is a user-space program,
@@ -32,6 +32,7 @@ KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-m
 LIBC = {"printf", "fflush", "fork", "waitpid", "_exit", "main", "setitimer", "msync", "prctl", "memcpy", "memset", "memmove", "memcmp"}   # the harness and the compiler call these
 COMPILE_FAILED = 125
 TIME, TIME_LIMIT = "time", 50000   # a call that had not returned after this many microseconds of its own processor time
+NESTED = 64   # the call sites that may wait for their own arguments at once
 RECORDS, TIME_EXIT = 500, 98   # the calls one call may record: an endless loop of them would print until the machine's memory is full
 OBJECT_LIMIT = 65536   # the most bytes of one object behind a pointer that a recorder copies
 MOVED_EXIT = 96   # a callee changed a global the model names: the call is made again with stand-ins
@@ -333,8 +334,8 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 if len(refs) == 1 and "*" in a["type"]["qualType"]:
                     obj = next(iter(refs.values()))
                     spans.append(f"uorc_span({k}, (const unsigned char *)&({obj}), sizeof({obj}))")
-                elif constant_text(a) and not any(c["kind"] == "CallExpr" for b in n["inner"][1:] for c in modelled.walk(b)):
-                    spans.append(f"uorc_text({k}, {constant_text(a)})")   # not beside another call: that one's recorder would take the length for its own argument
+                elif constant_text(a):
+                    spans.append(f"uorc_text({k}, {constant_text(a)})")
             key = name   # one recorder a callee; a variadic one has a recorder for each list of types it is given
             if decl.get("variadic"):
                 shapes = variants.setdefault(name, [])
@@ -342,7 +343,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 if types not in shapes:
                     shapes.append(types)
                 key = f"{name}_{shapes.index(types)}_variadic"
-            edits.append((begin["offset"], begin["tokLen"], (f"({', '.join(spans + [f'uorc_rec_{key}'])})" if spans else f"uorc_rec_{key}").encode()))
+            edits.append((begin["offset"], begin["tokLen"], f"({', '.join(['uorc_site()', *spans, f'uorc_rec_{key}'])})".encode()))
             wanted[key] = (name, decl, given)
             edits.append((start(node), 0, f"static {recorder_signature(unit, decl, key, given)};\n".encode()))
     for at, length, text in sorted(set(edits), key=lambda e: (-e[0], -e[1])):
@@ -380,7 +381,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 size = None   # no room to keep a copy of it
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
-            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_nowhere(p{i});"
+            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_in_global(p{i}) && !uorc_nowhere(p{i});"
                           f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];")   # volatile: an object never written is still read as it lies
             shown.append(f'if (f{i}) {{ if (!n{i}) {{ uorc_lost = 1; uorc_printf("{sep}*"); }} else {{ uorc_printf("{sep}*"); for (int k = 0; k < n{i}; k++) uorc_printf("%02x", b{i}[k]); }} }}'
@@ -391,7 +392,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
 {{
 	{"" if name in never else f"__typeof__({name}) *volatile callee = {name};"}   /* volatile: a callee declared const or pure is still called here, before its record */
 	if (uorc_depth) {{   /* a call made inside a recorded callee: the model asks the callee alone, whose record holds all this one does */
-		uorc_span_clear();
+		uorc_at--;
 		{make}
 		return{'' if rt.kind == 'void' else ' r'};
 	}}
@@ -399,7 +400,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
 	uorc_hold(held);
 	for (int i = 0; i < uorc_used; i++) was[i] = uorc_arena[i];
 	{' '.join(before)}
-	uorc_span_clear();
+	uorc_at--;
 	int stood = uorc_stood, used = uorc_used, end = uorc_slot_end[0];
 	uorc_stood = 0;
 	uorc_depth = 1;
@@ -572,11 +573,12 @@ def pointed(memory, base, points, seed):
 
 
 def fill(seed, size=ARENA * SLOTS):
-    """The bytes the arena holds before call number seed: the same rule in C and here."""
+    """The bytes the arena holds before call number seed: the same rule in C and here. In one call of four most are zero:
+    memory of any bytes hardly ever holds a small count, a false flag or an empty list."""
     x, out = (seed * 2654435761 + 12345) & 0xFFFFFFFF, []
     for _ in range(size):
         x = (x * 1103515245 + 12345) & 0xFFFFFFFF
-        out.append((x >> 16) & 0xFF)
+        out.append(0 if seed % 4 == 3 and x >> 29 else (x >> 16) & 0xFF)
     return out
 
 
@@ -613,7 +615,7 @@ def originals(source: bytes, plans, absent=(), recorded="", named=None, weak=(),
     declares and does not define, given storage here so it links. flat: per plan, each pointer argument's (start, bytes) in
     the arena, the arena offsets that hold a _Bool and per global its own, each kept to its low bit once filled, and the
     pointers then laid on it (see shape). stand: how the stand-in for each absent function answers
-    (see stands); one not named there ends the call. A call that ends the process, but for an illegal instruction, is made
+    (see stands); one not named there ends the call. A call that ends the process is made
     again with a stand-in for every recorded callee: one that cannot run here tells nothing of its caller."""
     lines = []
     complete = complete or {}
@@ -667,20 +669,25 @@ static unsigned long long uorc_r;
 static int uorc_slot_reg[{SLOTS}] = {{{", ".join(["-1"] * SLOTS)}}}, uorc_slot_end[{SLOTS}];
 static int uorc_depth, uorc_sep, uorc_lost, uorc_recorded, uorc_stood, uorc_alone;   /* alone: a stand-in answers for every callee that is recorded */
 static unsigned uorc_seed;
-static const unsigned char *uorc_lo[6];
-static unsigned long uorc_n[6];
-static int uorc_span(int k, const unsigned char *lo, unsigned long n)
+/* What each call site says of its pointer arguments. A site begins before its arguments are computed and its recorder
+   ends it, so a call among those arguments has a place of its own and neither takes nor clears the outer one's. */
+static int uorc_at;
+static const unsigned char *uorc_lo[{NESTED}][6];
+static unsigned long uorc_n[{NESTED}][6];
+static int uorc_site(void)
 {{
-	uorc_lo[k] = lo; uorc_n[k] = n;
+	if (++uorc_at == {NESTED}) uorc_exit({TIME_EXIT});
+	for (int k = 0; k < 6; k++) uorc_lo[uorc_at][k] = 0;
 	return 0;
 }}
-static void uorc_span_clear(void)
+static int uorc_span(int k, const unsigned char *lo, unsigned long n)
 {{
-	for (int k = 0; k < 6; k++) uorc_lo[k] = 0;
+	uorc_lo[uorc_at][k] = lo; uorc_n[uorc_at][k] = n;
+	return 0;
 }}
 static int uorc_text(int k, unsigned long n)   /* the argument is the start of constant text of n bytes */
 {{
-	uorc_lo[k] = (const unsigned char *)1; uorc_n[k] = n;
+	uorc_lo[uorc_at][k] = (const unsigned char *)1; uorc_n[uorc_at][k] = n;
 	return 0;
 }}
 static const unsigned char *uorc_watch_at[{max([len(g) for g in named] + [1])}];   /* the globals the model names, and their bytes */
@@ -703,9 +710,11 @@ static int uorc_moved(const unsigned char *held)
 }}
 static int uorc_span_of(int k, const unsigned char *p, int fallback)
 {{
-	if (uorc_lo[k] == (const unsigned char *)1) return uorc_n[k] > {modelled.STACK_LIMIT} ? 0 : (int)uorc_n[k];
-	if (uorc_lo[k] && p >= uorc_lo[k] && p < uorc_lo[k] + uorc_n[k]) {{
-		unsigned long n = uorc_lo[k] + uorc_n[k] - p;
+	const unsigned char *lo = uorc_lo[uorc_at][k];
+	unsigned long wide = uorc_n[uorc_at][k];
+	if (lo == (const unsigned char *)1) return wide > {modelled.STACK_LIMIT} ? 0 : (int)wide;
+	if (lo && p >= lo && p < lo + wide) {{
+		unsigned long n = lo + wide - p;
 		return n > {modelled.STACK_LIMIT} ? 0 : (int)n;
 	}}
 	return fallback;
@@ -714,16 +723,28 @@ static int uorc_in_arena(const unsigned char *p)
 {{
 	return p >= uorc_arena && p < uorc_arena + uorc_used;
 }}
-/* Whether a pointer comes from the sample memory, at most a struct's length on from one held there, and no memory is
-   at it: the model has the same value, so the value is recorded. Any other may be of a frame or of constant data,
-   which the model places elsewhere, and stays recorded by the bytes behind it. */
+/* Whether a pointer is into a global the model names, an empty one's start included: the model is given its address, so
+   the value is recorded. A callee that writes a global is seen by uorc_moved. */
+static int uorc_in_global(const unsigned char *p)
+{{
+	for (int k = 0; k < uorc_watches; k++)
+		if (p >= uorc_watch_at[k] && p < uorc_watch_at[k] + (uorc_watch_n[k] ? uorc_watch_n[k] : 1)) return 1;
+	return 0;
+}}
+static int uorc_held(const unsigned char *from, int n, unsigned long at)
+{{
+	for (int i = 0; i + 8 <= n; i += 8) if (at - *(const volatile unsigned long *)(from + i) < 65536) return 1;
+	return 0;
+}}
+/* Whether a pointer comes from the sample memory or from a global the model names, at most a struct's length on from one
+   held there, and no memory is at it: the model has the same value, so the value is recorded. Any other may be of a frame
+   or of constant data, which the model places elsewhere, and stays recorded by the bytes behind it. */
 static int uorc_nowhere(const unsigned char *p)
 {{
 	unsigned long at = (unsigned long)p;
-	for (int i = 0; i < uorc_used; i += 8)
-		if (at - *(const volatile unsigned long *)(uorc_arena + i) < 65536)
-			return uorc_msync((void *)(at & ~4095ul), 1, 1) != 0;   /* 1: MS_ASYNC, which fails where nothing is mapped */
-	return 0;
+	int held = uorc_held(uorc_arena, uorc_used, at);
+	for (int k = 0; k < uorc_watches; k++) held |= uorc_held(uorc_watch_at[k], uorc_watch_n[k], at);
+	return held && uorc_msync((void *)(at & ~4095ul), 1, 1) != 0;   /* 1: MS_ASYNC, which fails where nothing is mapped */
 }}
 static void uorc_writes(const unsigned char *was)
 {{
@@ -750,7 +771,7 @@ static void uorc_gfill(unsigned char *p, int n, unsigned seed, int writable)
 {{
 	unsigned x = seed * 2654435761u + 777u;
 	if (!writable) return;
-	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = (x >> 16) & 255; }}
+	for (int i = 0; i < n; i++) {{ x = x * 1103515245u + 12345u; ((volatile unsigned char *)p)[i] = uorc_seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
 }}
 static void uorc_low(unsigned char *p, const int *at, int n)
 {{
@@ -778,7 +799,7 @@ static void uorc_fill(unsigned seed, int used)
 	unsigned x = seed * 2654435761u + 12345u;
 	uorc_seed = seed;
 	uorc_used = used;
-	for (int i = 0; i < used; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[i] = (x >> 16) & 255; }}
+	for (int i = 0; i < used; i++) {{ x = x * 1103515245u + 12345u; uorc_arena[i] = seed % 4 == 3 && x >> 29 ? 0 : (x >> 16) & 255; }}
 }}
 static void uorc_show(void)
 {{
@@ -820,7 +841,7 @@ again:
 		return 1;
 	}}
 	uorc_waitpid(pid, &status, 0);
-	if (status != 0 && (status & 127) != 4 && !uorc_alone) {{   /* it may have died in a callee: once more, a stand-in answering for each */
+	if (status != 0 && !uorc_alone) {{   /* it may have died in a callee: once more, a stand-in answering for each */
 		uorc_alone = 1;
 		uorc_printf("!again! ");
 		goto again;
@@ -839,7 +860,7 @@ int main(void)
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" if complete.get(w, True) else
                       f'__asm__(".pushsection .bss\\n.weak {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'
                       for w in sorted(weak)).encode()   # a type the unit never completes has no C definition: raw storage stands in
-    harness = (b"#define main uorc_original_main\nstatic int uorc_span(int, const unsigned char *, unsigned long);\nstatic int uorc_text(int, unsigned long);\n"
+    harness = (b"#define main uorc_original_main\nstatic int uorc_site(void);\nstatic int uorc_span(int, const unsigned char *, unsigned long);\nstatic int uorc_text(int, unsigned long);\n"
                b"#line 1 \"original.c\"\n" + source + b"\n" + storage + driver)
     import shlex
     given = " ".join(shlex.quote(f) for f in (flags if flags is not None else lift.DIALECT))

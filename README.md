@@ -271,9 +271,11 @@ with clang's first error line. Nothing is written but the `--calls` folder and t
 
 A pointer argument leads to sample memory of the shape its type says: the object itself (at most 1,536
 bytes of it, at least 64), and after it one object for each type its pointers lead to that the function
-points at, at most 2,048 bytes together. Such a pointer is null in one call of eight. A chain of one type
+points at, at most 4,096 bytes together. Such a pointer is null in one call of eight. A chain of one type
 ends after its second object, a list's head starts as an empty list, and bytes a string may be read from
-hold a zero. Every other pointer keeps random bytes and leads nowhere. `prove` states no call whose
+hold a zero. Every other pointer keeps random bytes and leads nowhere. In one call of four most bytes of
+the sample memory and of the globals are zero: any bytes hardly ever hold a small count, a false flag or an
+empty list. `prove` states no call whose
 sample memory is over 384 bytes.
 
 `agree --part K/N` compares every Nth function of the file from the Kth on (K from 0) and prints only
@@ -301,8 +303,9 @@ never returns, or whose result is not one value, still ends the call: no claim.
 When a call ends the process other than by an illegal instruction, it is made once more with a
 stand-in answering for every recorded callee: a callee that only a kernel can run says nothing about
 its caller. A caller that crashes by itself stays no claim. A `_Bool` read from memory whose byte is neither 0 nor 1 gives the model no answer, so that call is no claim: the
-samples keep such a byte to 0 or 1 only where the pointer's type says it is a `_Bool`, and C gives any other byte no meaning. A pointer read from the sample memory leads
-nowhere; one that is passed on is recorded by its value.
+samples keep such a byte to 0 or 1 only where the pointer's type says it is a `_Bool`, and C gives any other byte no meaning. A pointer read from the sample memory, or
+from a global the model names, leads nowhere; one that is passed on is recorded by its value, and so is one
+into such a global, whose address the model is given.
 On `tests/c/frame.c`: 13 of 13 emitted, 273 calls agree, 0 differ, 39 no claim (reads before a write,
 and an out-array the caller never wrote). A pointer a callee is given into the caller's frame is
 recorded as the bytes behind it (`*HEX`), and what the callee leaves there as `aK+off=hex`; the

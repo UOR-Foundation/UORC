@@ -367,6 +367,37 @@ class Agree(unittest.TestCase):
             rows = self.judged(self.NOWHERE, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
             self.assertGreater(rows[name]["differ"], 0, name)
 
+    # what a recorder could not write down, or a call could not reach: a text beside another call, a global and what one
+    # holds, a table behind a large struct, a callee that ends in an illegal instruction
+    REACHED = ("struct none { };\nstruct pair { long a; void *lock; };\nstruct ops { void *before[90]; void *get; };\n"
+               "struct device { char pad[1400]; struct ops *ops; char more[900]; };\nstruct request { struct device *dev; };\n"
+               "const char *name(int n);\nvoid show(const char *fmt, const char *what);\nvoid drop(void *p);\nvoid enter(struct none *p);\n"
+               "struct pair held;\nstruct none gate;\nstatic long table[4];\n"
+               "int beside(int n)\n{\n\tshow(\"%s\", name(n));\n\treturn n ^ 1;\n}\n"
+               "int release(int n)\n{\n\tdrop(held.lock);\n\treturn n ^ 1;\n}\n"
+               "int placed(int n)\n{\n\tdrop(&table[2]);\n\treturn table[1] ? n ^ 1 : n;\n}\n"
+               "int pass(int n)\n{\n\tenter(&gate);\n\treturn n ^ 1;\n}\n"
+               "int can(struct request *r)\n{\n\treturn r->dev->ops->get ? 1 : -95;\n}\n"
+               "static __attribute__((noinline)) int bug(int n)\n{\n\t__asm__ volatile(\"ud2\");\n\treturn n;\n}\n"
+               "int past(int n)\n{\n\tint a = bug(n);\n\n\treturn a < 0 ? n : a + 12345;\n}\n")
+
+    def test_what_a_call_passes_on_is_compared(self):
+        rows = self.judged(self.REACHED)   # bug is inline assembly: only its caller has a model
+        self.assertEqual({name: rows[name]["agree"] for name in ("beside", "release", "placed", "pass", "past")},
+                         {"beside": 24, "release": 24, "placed": 24, "pass": 24, "past": 24})
+        self.assertGreater(rows["can"]["agree"], 12)   # a null pointer on the way ends the other calls
+
+    def test_a_planted_defect_in_what_a_call_passes_on_is_seen(self):
+        for was, now, name in ((29477, 29478, "beside"), (8, 0, "release"), (2, 3, "placed"), (720, 712, "can"), (12345, 12346, "past")):
+            rows = self.judged(self.REACHED, change=lambda t: t.replace(f"({was} : UInt64)", f"({now} : UInt64)") if f"k_{name}_u0" in t else t)
+            self.assertGreater(rows[name]["differ"], 0, name)
+
+    def test_some_calls_find_mostly_zero_memory(self):
+        rows = self.counted("int at(unsigned int *n, long *where)\n{\n\treturn *n ? *(int *)*where : 7;\n}\n"
+                            "long *list;\nint any(void)\n{\n\treturn list ? (int)*list : 8;\n}\n")
+        self.assertGreater(rows["at"]["agree"], 0)    # a count of nothing; any other leads where no memory is
+        self.assertEqual((agree.fill(3, 64).count(0) > 32, agree.fill(4, 64).count(0) < 8), (True, True))
+
     # memory of the shape the types say: an argument as large as its struct, and behind a pointer in it an object of its type
     SHAPED = ("struct ring { struct ring *next, *prev; };\nstruct part { int a; int b[3]; struct part *more; };\n"
               "struct whole { int n; char pad[280]; int far; struct part *part; const char *name; struct ring ring; };\n"
