@@ -417,6 +417,18 @@ class Agree(unittest.TestCase):
         row = self.under_flags(text, "-ftrivial-auto-var-init=zero", change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["asked"]
         self.assertEqual(row["differ"], 24)
 
+    def test_the_gaps_of_a_struct_its_function_filled_in_hold_zeros(self):
+        # as Linux builds it: virtio_transport_connect hands such a struct on
+        text = ("struct info { char op; long at; char last; };\nint ready(int n);\nint send(struct info *info);\n"
+                "int sent(int n)\n{\n\tint other[4], more;\n\tstruct info info = { .op = 3, .at = ready(n) };\n\n\treturn send(&info);\n}\n")
+        row = self.under_flags(text, "-ftrivial-auto-var-init=zero")["sent"]
+        self.assertEqual((row["agree"], row["differ"], row["no_claim"]), (24, 0, 0))
+
+    def test_a_frames_own_address_handed_on_is_no_claim(self):
+        # __bpf_prog_run32 hands on registers, one of which points at its stack
+        row = self.under_flags("int run(long *regs);\nint self(int n)\n{\n\tlong regs[2];\n\n\tregs[0] = n;\n\tregs[1] = (long)&regs[0];\n\treturn run(regs);\n}\n")["self"]
+        self.assertEqual((row["verdict"], row["agree"], row["differ"], row["no_claim"]), ("emitted", 0, 0, 24))
+
     def test_a_planted_defect_in_a_helper_program_is_seen(self):
         row = self.under_flags(self.SWITCH, change=lambda t: t.replace("(1234567 : UInt64)", "(1234568 : UInt64)"))["switch_to"]
         self.assertGreater(row["differ"], 0)

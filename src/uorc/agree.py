@@ -28,9 +28,10 @@ FUEL = 50_000   # rounds of a loop this slow evaluator goes, about 3 s; past the
 # so these go and every -D, -I and -include stays, and the preprocessed text is the kernel's own.
 KERNEL_ONLY = ("-ffreestanding", "-mno-red-zone", "-pg", "-mfentry", "-mskip-rax-setup", "-nostdlib", "-mrecord-mcount", "-mnop-mcount")
 KERNEL_ONLY_PREFIX = ("-mcmodel=", "-mindirect-branch", "-mfunction-return", "-mretpoline", "-mharden-sls", "-fpatchable-function-entry",
-                      "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment",
-                      # zeros in every local its function never set: the model says it is not set, and the record could not
-                      "-ftrivial-auto-var-init", "-enable-trivial-auto-var-init")
+                      "-fsanitize", "-mstack-protector-guard", "-fstack-protector", "-mpreferred-stack-boundary", "-mstack-alignment")
+# Linux asks for -ftrivial-auto-var-init=zero: zeros in every local its function never set, and between the members of one it
+# did. The second is kept, as the model has it. The first is not: the model says such a local is not set, and so must the record
+UNSET = b" __attribute__((uninitialized))"
 # Linux keeps a write through a null pointer in its own code by this flag. A unit built without it, a program that helps
 # the build among them, may have such a write dropped, as C leaves it undefined; a sample that leads there would then
 # return where the model, which carries the write out, does not agree. With the flag that original crashes: no claim.
@@ -218,7 +219,9 @@ def imports_for(records, registers, boundaries):
                         if have is None or b is None:
                             unknown |= have is not b
                         elif have != b:
-                            return "other"
+                            if not any(made_address(memory, got + i - j) for j in range(8)):
+                                return "other"
+                            unknown = True   # of an address the model made up: the original's is elsewhere, as the other lane's answerOf says
                 return "unknown" if unknown else "same"
             verdicts = [(r, match(r)) for r in records if r.sym == sym]
             same = [r for r, v in verdicts if v == "same"]
@@ -354,6 +357,10 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
         if node["name"] not in emitted:
             continue
         for n in modelled.walk(node):
+            if n["kind"] == "VarDecl" and "init" not in n and "storageClass" not in n and "tls" not in n:
+                end = n["range"]["end"]   # after the declarator, where each of `int a, b[4];` takes its own
+                if "offset" in end and "spellingLoc" not in end:
+                    edits.append((end["offset"] + end["tokLen"], 0, UNSET))
             if n["kind"] != "CallExpr":
                 continue
             f = n["inner"][0]
