@@ -441,7 +441,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 size = None   # no room to keep a copy of it
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
-            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_in_global(p{i}) && !uorc_nowhere(p{i});"
+            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_in_global(p{i}) && !uorc_handed(p{i}) && !uorc_nowhere(p{i});"
                           f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}], u{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
                           + (f" if (f{i} && !n{i}) n{i} = uorc_text_at(p{i});" if text else "") +   # the caller chose among constant texts
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];"
@@ -557,6 +557,55 @@ NUL, NULL = -1, -2   # in a shape: a zero byte, and a pointer that is always nul
 
 
 AHEAD = 64   # the bytes of memory in front of a pointer argument the function moves back from
+# A parameter that is a function: the sample hands in a stand-in, at an address chosen here and laid by the harness, one for
+# each number of parameters it may take (see uorc_through). Above every address the model makes up.
+THROUGH, THROUGH_STEP, THROUGH_MOST = 0x6F0000000000, 64, 3
+
+
+def through_window(at):
+    """The memory at a stand-in's address, as the record shows it: a jump over its own address, then that address. The
+    other lane's driver gives its stand-in to every eight bytes of a window, so the address must be found in one."""
+    return bytes.fromhex("eb0e909090909090") + at.to_bytes(8, "little")
+
+
+def handed(unit, p):
+    """How many parameters the function behind a parameter takes, when a stand-in can be handed in for it: each a
+    pointer or a 64-bit integer, three at most, since the stand-in is asked by three whole registers. None otherwise: a
+    narrower one leaves the rest of its register as it lay, which the model does not have."""
+    try:
+        s = unit.types.canonical(p["type"].get("desugaredQualType") or p["type"]["qualType"])
+        head, star, tail = s.partition("(*)(")
+        if not star or not tail.endswith(")") or "(" in head:
+            return None
+        if unit.type(head.strip()).kind not in ("int", "ptr", "void"):
+            return None
+        inside, parts, depth = tail[:-1], [""], 0
+        for c in inside:
+            depth += {"(": 1, ")": -1}.get(c, 0)
+            if c == "," and depth == 0:
+                parts.append("")
+            else:
+                parts[-1] += c
+        parts = [] if inside.strip() in ("void", "") else [x.strip() for x in parts]
+        if len(parts) > THROUGH_MOST or any("..." in x or "(" in x for x in parts):
+            return None
+        for x in parts:
+            t = unit.type(x)
+            if not (t.kind == "ptr" or t.kind == "int" and t.bits == 64 and getattr(t, "name", None) != "_Bool"):
+                return None
+        return len(parts)
+    except Exception:   # a type this reader cannot name: no stand-in, as before
+        return None
+
+
+class Through:
+    """The first call the original made of the stand-in it was handed, as it printed it: call:a,b,c>ret. Carried with the
+    recorded callees to the calls file; no import is answered from it."""
+    sym, kind, outside, writes = "", "real", False, ()
+
+    def __init__(self, word):
+        args, _, ret = word[5:].partition(">")
+        self.word, self.args, self.ret = word, [int(a, 16) for a in args.split(",")], int(ret, 16)
 
 
 def moves_back(node, parm):
@@ -871,6 +920,12 @@ static int uorc_in_arena(const unsigned char *p)
 {{
 	return p >= uorc_arena && p < uorc_arena + uorc_used;
 }}
+/* Whether a pointer is the address of a stand-in handed in for a function (see uorc_through): the model has the same
+   value, so a callee it is passed on to is recorded with the value, not with the bytes behind it. */
+static int uorc_handed(const unsigned char *p)
+{{
+	return (unsigned long)p - {THROUGH}UL < 4096;
+}}
 /* Whether a pointer is into a global the model names, an empty one's start included: the model is given its address, so
    the value is recorded. A callee that writes a global is seen by uorc_moved. */
 static int uorc_in_global(const unsigned char *p)
@@ -1010,6 +1065,58 @@ __attribute__((used)) unsigned long long uorc_stand(const char *name, int answer
 	uorc_fflush(0);
 	uorc_exit({STUB_EXIT});
 }}
+/* The stand-in for a function the call is handed as an argument. It writes nothing. The first question it is asked is
+   recorded; to the same question it gives the same answer, and to another the next number, which is how the other lane's
+   driver answers from the one record (its Driver.lean). Where the next number is 2 it is no answer a _Bool has, so the
+   call ends with no claim. So does one asked with an address of the stack or of this program outside the sample memory
+   and the globals the model names: the model has another there. n: how many parameters it takes; the rest are 0. */
+static unsigned long long uorc_asked[3];
+static int uorc_askings;
+static int uorc_same_there(unsigned long long v)
+{{
+	const unsigned char *p = (const unsigned char *)(unsigned long)v;
+	return uorc_in_arena(p) || uorc_in_global(p) || uorc_msync((void *)((unsigned long)v & ~4095ul), 1, 1) != 0;
+}}
+__attribute__((used)) static unsigned long long uorc_through(unsigned long long a, unsigned long long b, unsigned long long c, unsigned long long n)
+{{
+	unsigned long long back = uorc_seed & 1;
+	if (n < 1) a = 0;
+	if (n < 2) b = 0;
+	if (n < 3) c = 0;
+	if (uorc_same_there(a) && uorc_same_there(b) && uorc_same_there(c)) {{
+		if (!uorc_askings++) {{
+			uorc_asked[0] = a; uorc_asked[1] = b; uorc_asked[2] = c;
+			uorc_printf("call:%llx,%llx,%llx>%llx ", a, b, c, back);
+		}}
+		if (a == uorc_asked[0] && b == uorc_asked[1] && c == uorc_asked[2]) return back;
+		if (!back) return 1;
+	}}
+	uorc_printf("stub:through-a-pointer ");
+	uorc_fflush(0);
+	uorc_exit({STUB_EXIT});
+	return 0;
+}}
+/* Its addresses: one page at {THROUGH:#x}, asked for from the kernel itself, since a unit may have an mmap of its own. At each
+   address, {THROUGH_STEP} apart: a jump over the address itself, the address, then the count into the fourth argument's
+   register and a jump to the stand-in. Where the page cannot be had, a call through it crashes: no claim, as before. */
+static void uorc_lay_through(void)
+{{
+	register long flags __asm__("r10") = 0x100022, none __asm__("r8") = -1, zero __asm__("r9") = 0;   /* private, anonymous, here and nowhere else */
+	unsigned long got, to = (unsigned long)uorc_through;
+	__asm__ volatile ("syscall" : "=a"(got) : "a"(9L), "D"({THROUGH}L), "S"(4096L), "d"(7L), "r"(flags), "r"(none), "r"(zero) : "rcx", "r11", "memory");
+	if (got != {THROUGH}UL) return;
+	for (unsigned long n = 0; n <= {THROUGH_MOST}; n++) {{
+		volatile unsigned char *at = (volatile unsigned char *)({THROUGH}UL + {THROUGH_STEP} * n);
+		unsigned long own = (unsigned long)at;
+		at[0] = 0xeb; at[1] = 0x0e;
+		for (int i = 2; i < 8; i++) at[i] = 0x90;
+		for (int i = 0; i < 8; i++) at[8 + i] = own >> 8 * i & 255;
+		at[16] = 0xb9; at[17] = n; at[18] = at[19] = at[20] = 0;   /* mov $n, %ecx */
+		at[21] = 0x48; at[22] = 0xb8;   /* movabs $uorc_through, %rax */
+		for (int i = 0; i < 8; i++) at[23 + i] = to >> 8 * i & 255;
+		at[31] = 0xff; at[32] = 0xe0;   /* jmp *%rax */
+	}}
+}}
 /* A crash says where, and ends the call, on a stack of its own, since the call's may be what ran out. It must not return:
    printing may have the heap grow over the address, and the call would then go on as if nothing had happened. */
 static void uorc_crashed(int signal, const void *info, void *context)
@@ -1062,6 +1169,7 @@ int main(void)
 {{
 	uorc_prctl(4, 0, 0, 0, 0);   /* PR_SET_DUMPABLE off: a call that crashes is expected, and a core dump of each takes most of the time */
 	uorc_catch();
+	uorc_lay_through();
 """.encode() + "\n".join(lines).encode() + b"\n\treturn 0;\n}\n"
     storage = "".join(f"__attribute__((weak)) __typeof__({w}) {w};\n" + f'__asm__(".hidden {w}");\n' if complete.get(w, True) else
                       f'__asm__(".pushsection .bss\\n.weak {w}\\n.hidden {w}\\n.balign 64\\n{w}: .zero {OPAQUE}\\n.popsection");\n'   # hidden: libc keeps its own stdout, which printf needs
@@ -1103,7 +1211,8 @@ int main(void)
         words = ln.split()
         if "!stopped!" in ln:   # the call ended the process: what it recorded before is lost with it, though a
             words = ["stopped:" + ln.rpartition("!stopped!")[2]]   # part may be here, where the records had filled the output's buffer
-        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:", "ret-bytes:"))]
+        imps, rest = [Imp(w) for w in words if w.startswith("imp:")], [w for w in words if not w.startswith(("imp:", "g:", "stub:", "ret-bytes:", "call:"))]
+        imps += [Through(w) for w in words if w.startswith("call:")][:1]
         text = next((bytes.fromhex(w[10:]) for w in words if w.startswith("ret-bytes:")), None)
         shown = [(int(a, 16), bytes.fromhex(b), bytes.fromhex(c)) for _, a, b, c in (w.split(":") for w in words if w.startswith("g:"))]
         if len(rest) == 1 and rest[0].startswith("stopped:"):
@@ -1200,7 +1309,9 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         parms = [p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"]
         pointers = [unit.type(p["type"]).kind == "ptr" for p in parms]
         booleans = [getattr(unit.type(p["type"]), "name", None) == "_Bool" for p in parms]
+        takes = [handed(unit, p) if is_pointer else None for p, is_pointer in zip(parms, pointers)]
         for args in samples(node["name"], widths[1:], pointers, vectors, booleans):
+            args = [a if n is None else THROUGH + THROUGH_STEP * n for a, n in zip(args, takes)]   # a function: the stand-in's address
             plans.append((node, widths[0], [(spelled(p), a) for p, a in zip(parms, args)]))
             owners.append((row, name))
     names = {r["name"] for r in rows if r["verdict"] == "emitted"}
@@ -1282,7 +1393,9 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
         if seen is not None:   # each call as judged, for `uorc prove` to state as a theorem
             seen.append({"function": node["name"], "definition": name, "verdict": verdict, "registers": registers, "base": base, "windows": windows,
                          "before": before, "after": after, "result": result, "shown": shown, "records": records})
-        lines.setdefault(node["name"], []).append(calls_line(registers, windows, base, before, result, after, answer, records, shown, returned))
+        lines.setdefault(node["name"], []).append(calls_line(registers, windows, base, before, result, after, answer, records, shown, returned,
+                                                             [value for p, (_, value) in zip([p for p in node.get("inner", []) if p.get("kind") == "ParmVarDecl"], args)
+                                                              if unit.type(p["type"]).kind == "ptr"]))
     if calls:
         folder = pathlib.Path(calls)
         folder.mkdir(parents=True, exist_ok=True)
@@ -1291,18 +1404,24 @@ def check(source_path, cwd, vectors=24, change=None, calls=None, compiler=None, 
     return [row for row in rows if id(row) in counted]
 
 
-def calls_line(registers, spans, base, before, result, after, answer, records=(), shown=(), text=None):
+def calls_line(registers, spans, base, before, result, after, answer, records=(), shown=(), text=None, pointers=None):
     """One call in the form the other lane's driver reads (the header of its Driver.lean):
     `address rdi rsi rdx ret e0 regs window...`, hex without 0x; a window is one pointer argument's memory, before>after: spans gives each one's (start, bytes) in the arena.
     Then a word per recorded callee (imp:...), where the model names globals the word watched (each callee left them as they
     were, or its record is outside), and per global the model names, in its parameters' order:
     g:ADDRESS:BEFORE:AFTER, the global's address in the original and its bytes around the call. Then pre:ADDRESS:BEFORE:AFTER, the memory
     in front of a window whose pointer the function moves back from; fault:KIND:ADDRESS, where an original that crashed
-    did so (see Crash); and ret-bytes:HEX, the constant text a returned pointer is the address of."""
+    did so (see Crash); and ret-bytes:HEX, the constant text a returned pointer is the address of.
+    pointers: per pointer argument, None, or the address of the stand-in handed in for a function: its window is the memory at
+    that address (see through_window), and the first call made of it is among the records as call:a,b,c>ret."""
     regs = (registers + [0] * 6)[:6]
     trap = {8: "trap:fpe", 11: "trap:segv", 4: "trap:ill", STUB: "trap:stub", TIME: "trap:time"}.get(answer, "trap:segv") if after is None else None
-    windows = []
-    for start, size in spans:
+    windows, sampled = [], iter(spans)
+    for at in [None] * len(spans) if pointers is None else pointers:
+        if at is not None:
+            windows.append(through_window(at).hex() + ">" + through_window(at).hex())
+            continue
+        start, size = next(sampled)
         was = bytes(before[start:start + size]).hex()
         windows.append(was + ">" + (was if after is None else after[start:start + size].hex()))
     ahead = [(sum(a), b[0]) for a, b in zip([(0, 0)] + list(spans), spans) if sum(a) < b[0]]
