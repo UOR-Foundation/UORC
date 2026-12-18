@@ -441,7 +441,7 @@ def recorders(unit, functions, emitted, source, never=(), checks=()):
                 size = None   # no room to keep a copy of it
             # the span: to the end of the local object the caller took the pointer from, when the call site said which;
             # else one object of the pointed-at type; else none, and the record is outside
-            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_in_global(p{i}) && !uorc_nowhere(p{i});"
+            before.append(f"const unsigned char *p{i} = (const unsigned char *)a{i}; int f{i} = a{i} && !uorc_in_arena(p{i}) && !uorc_in_global(p{i}) && !uorc_handed(p{i}) && !uorc_nowhere(p{i});"
                           f" int n{i} = uorc_span_of({i}, p{i}, {size or 0}); unsigned char b{i}[{max(modelled.STACK_LIMIT, size or 0)}], u{i}[{max(modelled.STACK_LIMIT, size or 0)}];"
                           + (f" if (f{i} && !n{i}) n{i} = uorc_text_at(p{i});" if text else "") +   # the caller chose among constant texts
                           f" if (f{i}) for (int k = 0; k < n{i}; k++) b{i}[k] = ((const volatile unsigned char *)p{i})[k];"
@@ -919,6 +919,12 @@ static int uorc_span_of(int k, const unsigned char *p, int fallback)
 static int uorc_in_arena(const unsigned char *p)
 {{
 	return p >= uorc_arena && p < uorc_arena + uorc_used;
+}}
+/* Whether a pointer is the address of a stand-in handed in for a function (see uorc_through): the model has the same
+   value, so a callee it is passed on to is recorded with the value, not with the bytes behind it. */
+static int uorc_handed(const unsigned char *p)
+{{
+	return (unsigned long)p - {THROUGH}UL < 4096;
 }}
 /* Whether a pointer is into a global the model names, an empty one's start included: the model is given its address, so
    the value is recorded. A callee that writes a global is seen by uorc_moved. */

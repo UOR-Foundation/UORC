@@ -379,6 +379,20 @@ class Agree(unittest.TestCase):
             self.assertIn(f"call:{regs[1]:x},{ip:x},0>{seed & 1:x}", words)
             self.assertEqual(words[4], "3" if seed & 1 else "7")
 
+    PASSED_ON = ("int each(int (*visit)(void *, unsigned long), void *cookie);\n"
+                 "int all(int (*visit)(void *, unsigned long), void *cookie)\n{\n\treturn each(visit, cookie) + 1;\n}\n")
+
+    def test_a_stand_in_passed_on_to_a_callee_is_recorded_by_its_value(self):
+        """lib/bsearch.c hands the function it is given to a callee. Recorded by the bytes behind it, the record had no
+        window for them and every call was no claim; the model has the same address, so the value is the record."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = self.judged(self.PASSED_ON, calls=tmp)
+            lines = (pathlib.Path(tmp) / "all.calls").read_text().splitlines()
+        self.assertEqual((rows["all"]["agree"], rows["all"]["no_claim"]), (24, 0))
+        at = agree.THROUGH + 2 * agree.THROUGH_STEP
+        self.assertTrue(all(any(w.startswith(f"imp:each:stub:{at:x},") for w in line.split()) for line in lines))
+
     def test_a_function_of_narrow_parameters_is_handed_no_stand_in(self):
         unit, nodes = modelled.load("clang", list(lift.DIALECT), "tests/c/pointers.c", str(ROOT))
         parms = {n["name"]: [p for p in n["inner"] if p.get("kind") == "ParmVarDecl"] for n in nodes}
